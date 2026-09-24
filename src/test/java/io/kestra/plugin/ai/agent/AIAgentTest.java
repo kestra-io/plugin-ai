@@ -5,6 +5,7 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.parallel.ResourceLock;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
@@ -16,6 +17,7 @@ import io.kestra.core.runners.RunContext;
 import io.kestra.core.storages.StorageInterface;
 import io.kestra.core.tenant.TenantService;
 import io.kestra.core.utils.IdUtils;
+import io.kestra.plugin.ai.MockOpenAI;
 import io.kestra.plugin.ai.domain.ChatConfiguration;
 import io.kestra.plugin.ai.domain.GuardrailRule;
 import io.kestra.plugin.ai.domain.Guardrails;
@@ -45,6 +47,9 @@ import static org.junit.jupiter.api.Assumptions.abort;
 @ResourceLock("kestra-h2-flyway")
 @KestraTest
 class AIAgentTest {
+    @RegisterExtension
+    static final MockOpenAI llm = new MockOpenAI();
+
     private static final String PINECONE_API_KEY = System.getenv("PINECONE_API_KEY");
     private final String GOOGLE_API_KEY = System.getenv("GOOGLE_API_KEY");
     private final String GOOGLE_CSI = System.getenv("GOOGLE_CSI_KEY");
@@ -61,7 +66,7 @@ class AIAgentTest {
             Map.of(
                 "apiKey", "demo",
                 "modelName", "gpt-4o-mini",
-                "baseUrl", "http://langchain4j.dev/demo/openai/v1"
+                "baseUrl", llm.baseUrl()
             )
         );
 
@@ -99,7 +104,7 @@ class AIAgentTest {
                 Map.of(
                     "apiKey", "demo",
                     "modelName", "gpt-4o-mini",
-                    "baseUrl", "http://langchain4j.dev/demo/openai/v1"
+                    "baseUrl", llm.baseUrl()
                 )
             );
 
@@ -135,7 +140,7 @@ class AIAgentTest {
                 Map.of(
                     "apiKey", "demo",
                     "modelName", "gpt-4o-mini",
-                    "baseUrl", "http://langchain4j.dev/demo/openai/v1"
+                    "baseUrl", llm.baseUrl()
                 )
             );
 
@@ -185,7 +190,7 @@ class AIAgentTest {
                 Map.of(
                     "apiKey", "demo",
                     "modelName", "gpt-4o-mini",
-                    "baseUrl", "http://langchain4j.dev/demo/openai/v1"
+                    "baseUrl", llm.baseUrl()
                 )
             );
             runContext.setTraceParent(traceParent);
@@ -225,11 +230,13 @@ class AIAgentTest {
 
     @Test
     void withTool() throws Exception {
+        llm.callTool("add", "{\"a\":5,\"b\":12}");
+
         RunContext runContext = runContextFactory.of(
             Map.of(
                 "apiKey", "demo",
                 "modelName", "gpt-4o-mini",
-                "baseUrl", "http://langchain4j.dev/demo/openai/v1"
+                "baseUrl", llm.baseUrl()
             )
         );
 
@@ -258,11 +265,14 @@ class AIAgentTest {
 
     @Test
     void withMemory() throws Exception {
+        // only answers with the name if the first turn was replayed from memory
+        llm.reply(messages -> messages.toString().contains("My name is John") && messages.toString().contains("What's my name") ? "Your name is John." : "Nice to meet you.");
+
         RunContext runContext = runContextFactory.of(
             "namespace", Map.of(
                 "apiKey", "demo",
                 "modelName", "gpt-4o-mini",
-                "baseUrl", "http://langchain4j.dev/demo/openai/v1",
+                "baseUrl", llm.baseUrl(),
                 "labels", Map.of("system", Map.of("correlationId", IdUtils.create()))
             )
         );
@@ -304,11 +314,13 @@ class AIAgentTest {
 
     @Test
     void withOutputFiles() throws Exception {
+        llm.callTool("write_file", "{\"path\":\"/tmp/hello.txt\",\"content\":\"Hello World\"}");
+
         RunContext runContext = runContextFactory.of(
             Map.of(
                 "apiKey", "demo",
                 "modelName", "gpt-4o-mini",
-                "baseUrl", "http://langchain4j.dev/demo/openai/v1"
+                "baseUrl", llm.baseUrl()
             )
         );
 
@@ -400,7 +412,7 @@ class AIAgentTest {
         RunContext runContext = runContextFactory.of(
             Map.of(
                 "modelName", "gpt-4o-mini",
-                "baseUrl", "http://langchain4j.dev/demo/openai/v1",
+                "baseUrl", llm.baseUrl(),
                 "apiKey", TAVILY_API_KEY
             )
         );
@@ -808,7 +820,7 @@ class AIAgentTest {
             Map.of(
                 "apiKey", "demo",
                 "modelName", "gpt-4o-mini",
-                "baseUrl", "http://langchain4j.dev/demo/openai/v1"
+                "baseUrl", llm.baseUrl()
             )
         );
 
@@ -849,7 +861,7 @@ class AIAgentTest {
             Map.of(
                 "apiKey", "demo",
                 "modelName", "gpt-4o-mini",
-                "baseUrl", "http://langchain4j.dev/demo/openai/v1"
+                "baseUrl", llm.baseUrl()
             )
         );
 
@@ -892,7 +904,7 @@ class AIAgentTest {
             Map.of(
                 "apiKey", "demo",
                 "modelName", "gpt-4o-mini",
-                "baseUrl", "http://langchain4j.dev/demo/openai/v1"
+                "baseUrl", llm.baseUrl()
             )
         );
 
@@ -933,7 +945,7 @@ class AIAgentTest {
             Map.of(
                 "apiKey", "demo",
                 "modelName", "gpt-4o-mini",
-                "baseUrl", "http://langchain4j.dev/demo/openai/v1"
+                "baseUrl", llm.baseUrl()
             )
         );
 
@@ -976,7 +988,7 @@ class AIAgentTest {
             Map.of(
                 "apiKey", "demo",
                 "modelName", "gpt-4o-mini",
-                "baseUrl", "http://langchain4j.dev/demo/openai/v1"
+                "baseUrl", llm.baseUrl()
             )
         );
 
