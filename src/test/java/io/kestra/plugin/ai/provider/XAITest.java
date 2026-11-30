@@ -21,6 +21,7 @@ import jakarta.inject.Inject;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @ResourceLock("kestra-h2-flyway")
 @KestraTest
@@ -36,7 +37,7 @@ class XAITest {
 
     @Test
     void baseUrl_shouldDefaultToXaiApi() throws Exception {
-        XAI xai = XAI.builder()
+        var xai = XAI.builder()
             .type(XAI.class.getName())
             .apiKey(Property.ofValue("test-xai-key"))
             .modelName(Property.ofValue("grok-3"))
@@ -74,12 +75,16 @@ class XAITest {
         );
 
         var task = ChatCompletion.builder()
-            .messages(Property.ofValue(List.of(
-                ChatMessage.builder()
-                    .type(ChatMessageType.USER)
-                    .content("Hello")
-                    .build()
-            )))
+            .messages(
+                Property.ofValue(
+                    List.of(
+                        ChatMessage.builder()
+                            .type(ChatMessageType.USER)
+                            .content("Hello")
+                            .build()
+                    )
+                )
+            )
             .provider(
                 XAI.builder()
                     .type(XAI.class.getName())
@@ -99,5 +104,18 @@ class XAITest {
                 .withHeader("Authorization", equalTo("Bearer test-xai-key"))
                 .withRequestBody(matchingJsonPath("$.model", equalTo("grok-3")))
         );
+    }
+
+    @Test
+    void embeddings_shouldFailWithClearMessage() {
+        var xai = XAI.builder()
+            .type(XAI.class.getName())
+            .apiKey(Property.ofValue("test-xai-key"))
+            .modelName(Property.ofValue("grok-3"))
+            .build();
+
+        assertThatThrownBy(() -> xai.embeddingModel(runContextFactory.of(Map.of())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("xAI provider does not currently support embeddings");
     }
 }
