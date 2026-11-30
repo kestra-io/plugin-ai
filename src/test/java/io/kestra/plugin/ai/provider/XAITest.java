@@ -13,6 +13,7 @@ import io.kestra.core.context.TestRunContextFactory;
 import io.kestra.core.junit.annotations.KestraTest;
 import io.kestra.core.models.property.Property;
 import io.kestra.plugin.ai.completion.ChatCompletion;
+import io.kestra.plugin.ai.completion.ImageGeneration;
 import io.kestra.plugin.ai.domain.ChatMessage;
 import io.kestra.plugin.ai.domain.ChatMessageType;
 
@@ -116,6 +117,54 @@ class XAITest {
 
         assertThatThrownBy(() -> xai.embeddingModel(runContextFactory.of(Map.of())))
             .isInstanceOf(IllegalArgumentException.class)
-            .hasMessageContaining("xAI provider does not currently support embeddings");
+            .hasMessageContaining("xAI provider does not support embeddings")
+            .hasMessageContaining("Use another provider");
+    }
+
+    @Test
+    void imageGeneration_shouldReturnImageUrlFromXai() throws Exception {
+        wireMock.stubFor(
+            post(urlPathEqualTo("/images/generations"))
+                .willReturn(okJson("""
+                    {
+                      "data": [
+                        {
+                          "url": "https://mock-image-url.com/grok-image.png"
+                        }
+                      ]
+                    }"""))
+        );
+
+        var task = ImageGeneration.builder()
+            .prompt(Property.ofValue("A futuristic city at sunset"))
+            .provider(
+                XAI.builder()
+                    .type(XAI.class.getName())
+                    .apiKey(Property.ofValue("test-xai-key"))
+                    .modelName(Property.ofValue("grok-2-image"))
+                    .baseUrl(Property.ofValue("http://localhost:" + wireMock.getPort()))
+                    .build()
+            )
+            .build();
+
+        var output = task.run(runContextFactory.of(Map.of()));
+
+        assertThat(output.getImageUrl())
+            .isEqualTo("https://mock-image-url.com/grok-image.png");
+
+        assertThat(output.getModelName()).isEqualTo("grok-2-image");
+
+        wireMock.verify(
+            postRequestedFor(urlPathEqualTo("/images/generations"))
+                .withHeader("Authorization", equalTo("Bearer test-xai-key"))
+                .withRequestBody(matchingJsonPath(
+                    "$.prompt",
+                    equalTo("A futuristic city at sunset")
+                ))
+                .withRequestBody(matchingJsonPath(
+                    "$.model",
+                    equalTo("grok-2-image")
+                ))
+        );
     }
 }

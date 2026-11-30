@@ -8,7 +8,7 @@ All tasks require a `provider` object that selects the LLM backend and carries i
 
 `HuaweiMaaS` connects to Huawei Cloud ModelArts Studio through its OpenAI-compatible chat API. Set `apiKey` and `modelName`, and optionally override `baseUrl`. The default endpoint is `https://api-ap-southeast-1.modelarts-maas.com/openai/v1`. This API is currently supported only in the CN-Hong Kong region, and API keys must match the region and endpoint. Image generation and embeddings are not supported by this provider implementation.
 
-`XAI` connects to xAI's OpenAI-compatible API. Set `apiKey` and `modelName` (for example, `grok-3`), and optionally override `baseUrl`, which defaults to `https://api.x.ai/v1`. Chat completion and image generation are supported; embeddings are not supported by this provider implementation.
+`XAI` connects to xAI's OpenAI-compatible API. Set `apiKey` and `modelName` (for example, `grok-3` for chat completion), and optionally override `baseUrl` (default: `https://api.x.ai/v1`). Chat completion and image generation are supported; embeddings are not supported. For image generation, configure an xAI image model ID (for example, `grok-2-image`) instead of a chat model.
 
 `Langdock` reaches OpenAI/Azure OpenAI-backed models via `modelFamily: OPENAI` (default) or Claude models via `modelFamily: ANTHROPIC` — set `apiKey`, `modelFamily`, and `region` (`EU` default or `US`). Embeddings always use the OpenAI route (use a workspace key with the Embedding API scope if your key is refused); image generation is unsupported. Use `langdock.ListModels` to discover valid `modelName` values for a given family.
 

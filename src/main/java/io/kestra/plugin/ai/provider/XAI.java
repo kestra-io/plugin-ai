@@ -74,7 +74,7 @@ public class XAI extends OpenAICompliantProvider {
     @Override
     public EmbeddingModel embeddingModel(RunContext runContext) {
         throw new IllegalArgumentException(
-            "xAI provider does not currently support embeddings through its documented API."
+            "xAI provider does not support embeddings. Use another provider (for example OpenAI or GoogleGemini) as the embedding provider."
         );
     }
 }
