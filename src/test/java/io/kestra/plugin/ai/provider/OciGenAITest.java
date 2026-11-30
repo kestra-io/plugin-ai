@@ -24,6 +24,7 @@ import dev.langchain4j.model.chat.request.ResponseFormatType;
 import jakarta.inject.Inject;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 // Changes the user.home system property: run alone, not in parallel with other test classes.
 @Isolated
@@ -82,9 +83,19 @@ class OciGenAITest {
             .responseFormat(ChatConfiguration.ResponseFormat.builder().type(Property.ofValue(ResponseFormatType.JSON)).build())
             .build();
 
-        for (var modelName : List.of("meta.llama-3.3-70b-instruct", "cohere.command-r-plus")) {
-            assertThat(chatModel(modelName, configuration).defaultRequestParameters().responseFormat()).isEqualTo(ResponseFormat.JSON);
-        }
+        assertThat(chatModel("cohere.command-r-plus", configuration).defaultRequestParameters().responseFormat())
+            .isEqualTo(ResponseFormat.JSON);
+    }
+
+    @Test
+    void chatModel_givenGenericModel_shouldRejectJsonResponseFormat() {
+        var configuration = ChatConfiguration.builder()
+            .responseFormat(ChatConfiguration.ResponseFormat.builder().type(Property.ofValue(ResponseFormatType.JSON)).build())
+            .build();
+
+        assertThatThrownBy(() -> chatModel("meta.llama-3.3-70b-instruct", configuration))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("remove configuration.responseFormat");
     }
 
     private ChatModel chatModel(String modelName) throws Exception {

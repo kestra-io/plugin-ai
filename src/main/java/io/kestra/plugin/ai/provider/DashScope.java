@@ -16,10 +16,10 @@ import io.kestra.core.runners.RunContext;
 import io.kestra.plugin.ai.domain.ChatConfiguration;
 import io.kestra.plugin.ai.domain.ModelProvider;
 
-import dev.langchain4j.model.chat.request.ChatRequestParameters;
 import dev.langchain4j.community.model.dashscope.*;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.listener.ChatModelListener;
+import dev.langchain4j.model.chat.request.ChatRequestParameters;
 import dev.langchain4j.model.embedding.EmbeddingModel;
 import dev.langchain4j.model.image.ImageModel;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -164,7 +164,7 @@ public class DashScope extends ModelProvider {
             .temperature(fTemperature)
             .maxTokens(rMaxTokens)
             .defaultRequestParameters(ChatRequestParameters.builder()
-                .responseFormat(configuration.getResponseFormat() == null ? null : configuration.computeResponseFormat(runContext))
+                .responseFormat(configuration.computeResponseFormatOrNull(runContext))
                 .build())
             .listeners(allListeners)
             .build();

@@ -71,7 +71,7 @@ class LocalAITest {
             .build();
 
         assertThatThrownBy(() -> localAi().chatModel(runContextFactory.of(Map.of()), configuration, Duration.ofSeconds(5)))
-            .hasMessageContaining("LocalAI models do not support");
+            .hasMessageContaining("remove configuration.responseFormat");
     }
 
     private LocalAI localAi() {
