@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 
 import io.kestra.core.models.annotations.Example;
 import io.kestra.core.models.annotations.Plugin;
+import io.kestra.core.models.annotations.PluginProperty;
 import io.kestra.core.models.property.Property;
 
 import dev.langchain4j.model.openai.internal.OpenAiUtils;
@@ -12,7 +13,6 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.experimental.SuperBuilder;
-import io.kestra.core.models.annotations.PluginProperty;
 
 @Getter
 @SuperBuilder
@@ -25,9 +25,7 @@ import io.kestra.core.models.annotations.PluginProperty;
 @Plugin(
     examples = {
         @Example(
-            title = "Chat completion with OpenAI",
-            full = true,
-            code = {
+            title = "Chat completion with OpenAI", full = true, code = {
                 """
                     id: chat_completion
                     namespace: company.ai
@@ -50,14 +48,41 @@ import io.kestra.core.models.annotations.PluginProperty;
                             content: "{{ inputs.prompt }}"
                     """
             }
+        ),
+        @Example(
+            title = "Chat completion with an OpenAI-compatible endpoint (Groq)", full = true, code = {
+                """
+                    id: chat_completion_openai_compatible
+                    namespace: company.ai
+
+                    inputs:
+                      - id: prompt
+                        type: STRING
+
+                    tasks:
+                      - id: chat_completion
+                        type: io.kestra.plugin.ai.completion.ChatCompletion
+                        provider:
+                          type: io.kestra.plugin.ai.provider.OpenAI
+                          apiKey: "{{ secret('GROQ_API_KEY') }}"
+                          baseUrl: https://api.groq.com/openai/v1
+                          modelName: llama-3.3-70b-versatile
+                        messages:
+                          - type: SYSTEM
+                            content: You are a helpful assistant, answer concisely.
+                          - type: USER
+                            content: "{{ inputs.prompt }}"
+                    """
+            }
         )
-    },
-    aliases = "io.kestra.plugin.langchain4j.provider.OpenAI"
+    }, aliases = "io.kestra.plugin.langchain4j.provider.OpenAI"
 )
 public class OpenAI extends OpenAICompliantProvider {
     @Schema(
         title = "API base URL",
-        description = "Base URL of the OpenAI-compatible API. Override it to target Azure OpenAI, a proxy, or a self-hosted gateway. Defaults to `https://api.openai.com/v1`.",
+        description = """
+            Base URL of the OpenAI-compatible API. Override it to target Azure OpenAI, a proxy, a self-hosted gateway, or another vendor that exposes an OpenAI-compatible API, for example Groq. Support for tool calling, structured output, and image generation depends on the vendor. Defaults to `https://api.openai.com/v1`.
+            """,
         example = "https://api.openai.com/v1"
     )
     @Builder.Default
