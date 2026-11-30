@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 
 import io.kestra.core.models.annotations.Example;
 import io.kestra.core.models.annotations.Plugin;
+import io.kestra.core.models.annotations.PluginProperty;
 import io.kestra.core.models.property.Property;
 
 import dev.langchain4j.model.openai.internal.OpenAiUtils;
@@ -12,7 +13,6 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.experimental.SuperBuilder;
-import io.kestra.core.models.annotations.PluginProperty;
 
 @Getter
 @SuperBuilder
@@ -25,9 +25,7 @@ import io.kestra.core.models.annotations.PluginProperty;
 @Plugin(
     examples = {
         @Example(
-            title = "Chat completion with OpenAI",
-            full = true,
-            code = {
+            title = "Chat completion with OpenAI", full = true, code = {
                 """
                     id: chat_completion
                     namespace: company.ai
@@ -52,9 +50,7 @@ import io.kestra.core.models.annotations.PluginProperty;
             }
         ),
         @Example(
-            title = "Chat completion with an OpenAI-compatible endpoint (Groq)",
-            full = true,
-            code = {
+            title = "Chat completion with an OpenAI-compatible endpoint (Groq)", full = true, code = {
                 """
                     id: chat_completion_openai_compatible
                     namespace: company.ai
@@ -79,13 +75,14 @@ import io.kestra.core.models.annotations.PluginProperty;
                     """
             }
         )
-    },
-    aliases = "io.kestra.plugin.langchain4j.provider.OpenAI"
+    }, aliases = "io.kestra.plugin.langchain4j.provider.OpenAI"
 )
 public class OpenAI extends OpenAICompliantProvider {
     @Schema(
         title = "API base URL",
-        description = "Base URL of the OpenAI-compatible API. Override it to target Azure OpenAI, a proxy, a self-hosted gateway, or another vendor that exposes an OpenAI-compatible API, for example Groq. Support for tool calling, structured output, and image generation depends on the vendor. Defaults to `https://api.openai.com/v1`.",
+        description = """
+            Base URL of the OpenAI-compatible API. Override it to target Azure OpenAI, a proxy, a self-hosted gateway, or another vendor that exposes an OpenAI-compatible API, for example Groq. Support for tool calling, structured output, and image generation depends on the vendor. Defaults to `https://api.openai.com/v1`.
+            """,
         example = "https://api.openai.com/v1"
     )
     @Builder.Default
