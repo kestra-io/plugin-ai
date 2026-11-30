@@ -46,7 +46,7 @@
 ## What
 
 - Provides plugin components under `io.kestra.plugin.ai`.
-- Includes classes such as `AIUtils`, `GoogleCustomWebSearch`, `TavilyWebSearch`, `SqlDatabaseRetriever`.
+- Includes classes such as `AIUtils`, `GoogleCustomWebSearch`, `ContextWebSearch`, `TavilyWebSearch`, `SqlDatabaseRetriever`.
 
 ## Documentation
 * Full documentation can be found under: [kestra.io/docs](https://kestra.io/docs)
