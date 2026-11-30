@@ -1,5 +1,8 @@
 package io.kestra.plugin.ai.completion;
 
+import java.io.InputStream;
+import java.net.URI;
+import java.util.Base64;
 import java.util.Map;
 
 import org.junit.jupiter.api.AfterEach;
@@ -57,27 +60,8 @@ public class ImageGenerationTest {
                 )
         );
 
-        // GIVEN
-        RunContext runContext = runContextFactory.of(
-            Map.of(
-                "prompt", "Donald Duck in New York, cartoon style",
-                "apiKey", "demo",
-                "modelName", "dall-e-3",
-                "endpoint", "http://localhost:" + wireMockServer.port() + "/v1"
-            )
-        );
-
-        ImageGeneration task = ImageGeneration.builder()
-            .prompt(Property.ofExpression("{{ prompt }}"))
-            .provider(
-                OpenAI.builder()
-                    .type(OpenAI.class.getName())
-                    .apiKey(Property.ofExpression("{{ apiKey }}"))
-                    .modelName(Property.ofExpression("{{ modelName }}"))
-                    .baseUrl(Property.ofExpression("{{ endpoint }}"))
-                    .build()
-            )
-            .build();
+        RunContext runContext = runContext();
+        ImageGeneration task = task();
         // WHEN
         ImageGeneration.Output runOutput = task.run(runContext);
 
@@ -91,6 +75,51 @@ public class ImageGenerationTest {
                 .withRequestBody(matchingJsonPath("$.prompt", equalTo("Donald Duck in New York, cartoon style")))
                 .withHeader("Authorization", matching("Bearer demo"))
         );
+    }
+
+    @Test
+    void storesBase64Image() throws Exception {
+        String png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPj/HwADAgH/5ncLrgAAAABJRU5ErkJggg==";
+        stubFor(
+            post(urlEqualTo("/v1/images/generations"))
+                .willReturn(okJson("""
+                    {"data": [{"b64_json": "%s"}]}
+                    """.formatted(png)))
+        );
+
+        RunContext runContext = runContext();
+        ImageGeneration.Output output = task().run(runContext);
+
+        URI imageUri = URI.create(output.getImageUrl());
+        assertThat(imageUri.getScheme(), is("kestra"));
+        try (InputStream image = runContext.storage().getFile(imageUri)) {
+            assertThat(image.readAllBytes(), is(Base64.getDecoder().decode(png)));
+        }
+    }
+
+    private RunContext runContext() {
+        return runContextFactory.of(
+            Map.of(
+                "prompt", "Donald Duck in New York, cartoon style",
+                "apiKey", "demo",
+                "modelName", "dall-e-3",
+                "endpoint", "http://localhost:" + wireMockServer.port() + "/v1"
+            )
+        );
+    }
+
+    private ImageGeneration task() {
+        return ImageGeneration.builder()
+            .prompt(Property.ofExpression("{{ prompt }}"))
+            .provider(
+                OpenAI.builder()
+                    .type(OpenAI.class.getName())
+                    .apiKey(Property.ofExpression("{{ apiKey }}"))
+                    .modelName(Property.ofExpression("{{ modelName }}"))
+                    .baseUrl(Property.ofExpression("{{ endpoint }}"))
+                    .build()
+            )
+            .build();
     }
 
 }

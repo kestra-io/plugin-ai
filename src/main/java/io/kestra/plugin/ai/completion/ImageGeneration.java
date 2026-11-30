@@ -1,5 +1,9 @@
 package io.kestra.plugin.ai.completion;
 
+import java.io.ByteArrayInputStream;
+import java.net.URI;
+import java.util.Base64;
+
 import org.slf4j.Logger;
 
 import io.kestra.core.models.annotations.Example;
@@ -31,7 +35,7 @@ import lombok.experimental.SuperBuilder;
 @Schema(
     title = "Generate images from a prompt",
     description = """
-        Calls the configured image model to create an image from the provided text prompt and returns the image URL. Output includes finish reason and token usage; image size/format limits follow the provider model."""
+        Calls the configured image model to create an image from the provided text prompt and returns the image location. Output includes finish reason and token usage; image size/format limits follow the provider model."""
 )
 @NoArgsConstructor
 @Plugin(
@@ -117,18 +121,24 @@ public class ImageGeneration extends Task implements RunnableTask<ImageGeneratio
         // Get the model
         ImageModel model = provider.imageModel(runContext);
 
-        Response<Image> imageUrl = model.generate(renderedPrompt);
-        logger.debug("Generated Image URL: {}", imageUrl.content().url());
+        Response<Image> response = model.generate(renderedPrompt);
+        Image image = response.content();
+        URI imageUri = image.url();
+        if (imageUri == null && image.base64Data() != null) {
+            byte[] imageBytes = Base64.getDecoder().decode(image.base64Data());
+            imageUri = runContext.storage().putFile(new ByteArrayInputStream(imageBytes), "generated-image");
+        }
+        logger.debug("Generated Image URL: {}", imageUri);
 
         // send metrics for token usage
-        TokenUsage tokenUsage = TokenUsage.from(imageUrl.tokenUsage());
+        TokenUsage tokenUsage = TokenUsage.from(response.tokenUsage());
         AIUtils.sendMetrics(runContext, tokenUsage);
 
         return Output.builder()
-            .imageUrl(String.valueOf(imageUrl.content().url()))
+            .imageUrl(String.valueOf(imageUri))
             .modelName(AIUtils.modelName(runContext, provider, null))
             .tokenUsage(tokenUsage)
-            .finishReason(imageUrl.finishReason())
+            .finishReason(response.finishReason())
             .build();
     }
 
@@ -137,7 +147,10 @@ public class ImageGeneration extends Task implements RunnableTask<ImageGeneratio
     public static class Output implements io.kestra.core.models.tasks.Output {
         @Schema(
             title = "Generated image URL",
-            description = "URL of the image produced by the model. Most providers expire these URLs after a short period, so download the image in a downstream task if you need to keep it.",
+            description = """
+                Provider URL or Kestra internal storage URI for the generated image. Base64 responses are stored in Kestra.
+                Most provider URLs expire after a short period, so download the image in a downstream task if you need to keep it.
+                """,
             example = "https://oaidalleapiprodscus.blob.core.windows.net/private/generated-image.png"
         )
         private String imageUrl;
