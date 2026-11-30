@@ -51,15 +51,18 @@ import lombok.experimental.SuperBuilder;
                   modelName: gemini-3.5-flash-lite
                   apiKey: "{{ secret('GEMINI_API_KEY') }}"
                 contentRetrievers:
-                  - type: io.kestra.plugin.ai.retriever.ContextWebSearch
+                  - type: io.kestra.plugin.ai.retriever.ContextDevWebSearch
                     apiKey: "{{ secret('CONTEXT_DEV_API_KEY') }}"
                 prompt: What is the latest Kestra release?
             """
     )
 )
-public class ContextWebSearch extends ContentRetrieverProvider {
+public class ContextDevWebSearch extends ContentRetrieverProvider {
     @Schema(
-        title = "API Key", description = "Context.dev API key from [Context.dev](https://www.context.dev/). Required; store it as a Kestra secret.",
+        title = "API Key",
+        description = """
+            Context.dev API key from [Context.dev](https://www.context.dev/). Required; store it as a Kestra secret.
+            """,
         example = "{{ secret('CONTEXT_DEV_API_KEY') }}"
     )
     @NotNull
@@ -69,7 +72,10 @@ public class ContextWebSearch extends ContentRetrieverProvider {
 
     @Schema(
         title = "Maximum results",
-        description = "Maximum returned results, between 1 and 100. Defaults to `3`. Context fetches at least 10 results per request; additional results are discarded.", example = "5"
+        description = """
+            Maximum requested and returned results, between 1 and 100. Defaults to `3`.
+            """,
+        example = "5"
     )
     @NotNull
     @Builder.Default
@@ -79,7 +85,11 @@ public class ContextWebSearch extends ContentRetrieverProvider {
     @Override
     public ContentRetriever contentRetriever(RunContext runContext) throws IllegalVariableEvaluationException {
         var rMaxResults = runContext.render(maxResults).as(Integer.class).orElse(3);
-        var engine = new ContextWebSearchEngine(runContext, runContext.render(apiKey).as(String.class).orElse(null), rMaxResults);
+        var engine = createEngine(runContext, runContext.render(apiKey).as(String.class).orElse(null), rMaxResults);
         return WebSearchContentRetriever.builder().webSearchEngine(engine).maxResults(rMaxResults).build();
+    }
+
+    ContextWebSearchEngine createEngine(RunContext runContext, String apiKey, int maxResults) {
+        return new ContextWebSearchEngine(runContext, apiKey, maxResults);
     }
 }

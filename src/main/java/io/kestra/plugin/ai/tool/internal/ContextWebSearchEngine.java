@@ -6,6 +6,7 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Map;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -63,7 +64,7 @@ public final class ContextWebSearchEngine implements WebSearchEngine {
         if (count < 1) {
             throw new IllegalArgumentException("`maxResults` must be between 1 and 100.");
         }
-        Map<String, Object> body = Map.of("query", query, "numResults", Math.max(10, count), "highlightsOptions", Map.of("enabled", true));
+        var body = Map.<String, Object> of("query", query, "numResults", count, "highlightsOptions", Map.of("enabled", true));
         var response = request(body);
         var status = response.getStatus().getCode();
         if (status != 200) {
@@ -133,6 +134,8 @@ public final class ContextWebSearchEngine implements WebSearchEngine {
         } catch (TimeoutException exception) {
             throw new IllegalStateException("Context search timed out. Retry the search.");
         } catch (Exception exception) {
+            var failure = exception instanceof ExecutionException && exception.getCause() != null ? exception.getCause() : exception;
+            runContext.logger().warn("Context search request failed: {}", failure.getClass().getSimpleName());
             throw new IllegalStateException("Context search request failed. Check network access and retry the search.");
         }
     }

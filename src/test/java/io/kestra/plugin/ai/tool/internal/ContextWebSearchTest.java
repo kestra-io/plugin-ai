@@ -11,8 +11,11 @@ import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.parallel.ResourceLock;
+import org.mockito.ArgumentCaptor;
+import org.slf4j.Logger;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.http.Fault;
 
 import io.kestra.core.context.TestRunContextFactory;
 import io.kestra.core.junit.annotations.KestraTest;
@@ -20,7 +23,7 @@ import io.kestra.core.models.property.Property;
 import io.kestra.plugin.ai.MockOpenAI;
 import io.kestra.plugin.ai.agent.AIAgent;
 import io.kestra.plugin.ai.provider.OpenAI;
-import io.kestra.plugin.ai.tool.ContextWebSearch;
+import io.kestra.plugin.ai.tool.ContextDevWebSearch;
 
 import dev.langchain4j.web.search.WebSearchRequest;
 import jakarta.inject.Inject;
@@ -29,6 +32,8 @@ import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.*;
 
 @ResourceLock("kestra-h2-flyway")
 @KestraTest
@@ -59,7 +64,7 @@ class ContextWebSearchTest {
                 postRequestedFor(urlEqualTo("/v1/web/search"))
                     .withHeader("Authorization", equalTo("Bearer " + KEY))
                     .withRequestBody(matchingJsonPath("$.query", equalTo("latest Kestra release")))
-                    .withRequestBody(matchingJsonPath("$.numResults", equalTo("10")))
+                    .withRequestBody(matchingJsonPath("$.numResults", equalTo("2")))
                     .withRequestBody(matchingJsonPath("$.highlightsOptions.enabled", equalTo("true")))
                     .withRequestBody(notContaining("maxCharacters"))
                     .withRequestBody(notContaining(KEY))
@@ -78,6 +83,29 @@ class ContextWebSearchTest {
             var engine = new ContextWebSearchEngine(runContextFactory.of(Map.of()), KEY, 100, URI.create(server.baseUrl() + "/v1/web/search"));
             engine.search(WebSearchRequest.from("query", 100));
             server.verify(postRequestedFor(urlEqualTo("/v1/web/search")).withRequestBody(matchingJsonPath("$.numResults", equalTo("100"))));
+        } finally {
+            server.stop();
+        }
+    }
+
+    @Test
+    void logsOnlyTransportExceptionTypeWithoutCredentialsOrCauses() throws Exception {
+        var server = new WireMockServer(wireMockConfig().dynamicPort());
+        try {
+            server.start();
+            server.stubFor(post("/v1/web/search").willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
+            var logger = mock(Logger.class);
+            var context = spy(runContextFactory.of(Map.of()));
+            doReturn(logger).when(context).logger();
+            var engine = new ContextWebSearchEngine(context, KEY, 2, URI.create(server.baseUrl() + "/v1/web/search"));
+            assertThatThrownBy(() -> engine.search(WebSearchRequest.from("transport-query-canary", 2)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Context search request failed. Check network access and retry the search.")
+                .hasNoCause();
+            var diagnostic = ArgumentCaptor.forClass(Object.class);
+            verify(logger).warn(eq("Context search request failed: {}"), diagnostic.capture());
+            assertThat(diagnostic.getValue()).isInstanceOf(String.class);
+            assertThat((String) diagnostic.getValue()).matches("[A-Za-z][A-Za-z0-9_$]*").isNotEqualTo("ExecutionException").doesNotContain(KEY, "transport-query-canary");
         } finally {
             server.stop();
         }
@@ -240,8 +268,8 @@ class ContextWebSearchTest {
 
     @Test
     void masksSecretsInBothProviderRepresentations() {
-        assertThat(ContextWebSearch.builder().apiKey(Property.ofValue(KEY)).build().toString()).doesNotContain(KEY);
-        assertThat(io.kestra.plugin.ai.retriever.ContextWebSearch.builder().apiKey(Property.ofValue(KEY)).build().toString()).doesNotContain(KEY);
+        assertThat(ContextDevWebSearch.builder().apiKey(Property.ofValue(KEY)).build().toString()).doesNotContain(KEY);
+        assertThat(io.kestra.plugin.ai.retriever.ContextDevWebSearch.builder().apiKey(Property.ofValue(KEY)).build().toString()).doesNotContain(KEY);
     }
 
     @Test
@@ -251,7 +279,7 @@ class ContextWebSearchTest {
         var context = runContextFactory.of(Map.of("contextKey", System.getenv("CONTEXT_DEV_API_KEY")));
         var agent = AIAgent.builder()
             .provider(OpenAI.builder().apiKey(Property.ofValue("mock-model-key")).modelName(Property.ofValue("gpt-4o-mini")).baseUrl(Property.ofValue(llm.baseUrl())).build())
-            .tools(List.of(ContextWebSearch.builder().apiKey(Property.ofExpression("{{ contextKey }}")).maxResults(Property.ofValue(2)).build()))
+            .tools(List.of(ContextDevWebSearch.builder().apiKey(Property.ofExpression("{{ contextKey }}")).maxResults(Property.ofValue(2)).build()))
             .prompt(Property.ofValue("Search the official Go documentation for concurrency."))
             .build();
         var output = agent.run(context);
@@ -269,7 +297,7 @@ class ContextWebSearchTest {
             .provider(OpenAI.builder().apiKey(Property.ofValue("mock-model-key")).modelName(Property.ofValue("gpt-4o-mini")).baseUrl(Property.ofValue(llm.baseUrl())).build())
             .contentRetrievers(
                 Property.ofValue(
-                    List.of(io.kestra.plugin.ai.retriever.ContextWebSearch.builder().apiKey(Property.ofValue(System.getenv("CONTEXT_DEV_API_KEY"))).maxResults(Property.ofValue(2)).build())
+                    List.of(io.kestra.plugin.ai.retriever.ContextDevWebSearch.builder().apiKey(Property.ofValue(System.getenv("CONTEXT_DEV_API_KEY"))).maxResults(Property.ofValue(2)).build())
                 )
             )
             .prompt(Property.ofValue("site:go.dev/doc effective go concurrency"))

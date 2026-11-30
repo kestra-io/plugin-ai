@@ -55,14 +55,17 @@ import lombok.experimental.SuperBuilder;
                   modelName: gemini-3.5-flash-lite
                   apiKey: "{{ secret('GEMINI_API_KEY') }}"
                 tools:
-                  - type: io.kestra.plugin.ai.tool.ContextWebSearch
+                  - type: io.kestra.plugin.ai.tool.ContextDevWebSearch
                     apiKey: "{{ secret('CONTEXT_DEV_API_KEY') }}"
             """
     )
 )
-public class ContextWebSearch extends ToolProvider {
+public class ContextDevWebSearch extends ToolProvider {
     @Schema(
-        title = "API Key", description = "Context.dev API key from [Context.dev](https://www.context.dev/). Required; store it as a Kestra secret.",
+        title = "API Key",
+        description = """
+            Context.dev API key from [Context.dev](https://www.context.dev/). Required; store it as a Kestra secret.
+            """,
         example = "{{ secret('CONTEXT_DEV_API_KEY') }}"
     )
     @NotNull
@@ -72,7 +75,10 @@ public class ContextWebSearch extends ToolProvider {
 
     @Schema(
         title = "Maximum results",
-        description = "Maximum returned results, between 1 and 100. Defaults to `5`. Context fetches at least 10 results per request; additional results are discarded.", example = "3"
+        description = """
+            Maximum requested and returned results, between 1 and 100. Defaults to `5`.
+            """,
+        example = "3"
     )
     @NotNull
     @Builder.Default
@@ -81,11 +87,15 @@ public class ContextWebSearch extends ToolProvider {
 
     @Override
     public Map<ToolSpecification, ToolExecutor> tool(RunContext runContext, Map<String, Object> additionalVariables) throws IllegalVariableEvaluationException {
-        var engine = new ContextWebSearchEngine(
+        var engine = createEngine(
             runContext,
             runContext.render(apiKey).as(String.class, additionalVariables).orElse(null),
             runContext.render(maxResults).as(Integer.class, additionalVariables).orElse(5)
         );
         return extract(new WebSearchTool(engine));
+    }
+
+    ContextWebSearchEngine createEngine(RunContext runContext, String apiKey, int maxResults) {
+        return new ContextWebSearchEngine(runContext, apiKey, maxResults);
     }
 }
