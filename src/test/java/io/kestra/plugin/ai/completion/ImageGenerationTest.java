@@ -1,6 +1,5 @@
 package io.kestra.plugin.ai.completion;
 
-import java.io.InputStream;
 import java.net.URI;
 import java.util.Base64;
 import java.util.Map;
@@ -22,12 +21,17 @@ import io.kestra.plugin.ai.provider.OpenAI;
 import jakarta.inject.Inject;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.endsWith;
 import static org.hamcrest.Matchers.is;
 
 @ResourceLock("kestra-h2-flyway")
 @KestraTest
 public class ImageGenerationTest {
+
+    private static final String TINY_PNG =
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPj/HwADAgH/5ncLrgAAAABJRU5ErkJggg==";
 
     @Inject
     private RunContextFactory runContextFactory;
@@ -79,22 +83,59 @@ public class ImageGenerationTest {
 
     @Test
     void storesBase64Image() throws Exception {
-        String png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPj/HwADAgH/5ncLrgAAAABJRU5ErkJggg==";
+        stubImage("""
+            {"data": [{"b64_json": "%s"}]}
+            """.formatted(TINY_PNG));
+
+        var runContext = runContext();
+        var output = task().run(runContext);
+
+        var imageUri = URI.create(output.getImageUrl());
+        assertThat(imageUri.getScheme(), is("kestra"));
+        assertThat(output.getImageUrl(), endsWith("generated-image.png"));
+        try (var image = runContext.storage().getFile(imageUri)) {
+            assertThat(image.readAllBytes(), is(Base64.getDecoder().decode(TINY_PNG)));
+        }
+    }
+
+    @Test
+    void storesBase64ImageUsingOutputFormat() throws Exception {
+        stubImage("""
+            {"output_format": "webp", "data": [{"b64_json": "%s"}]}
+            """.formatted(TINY_PNG));
+
+        var output = task().run(runContext());
+
+        assertThat(output.getImageUrl(), endsWith("generated-image.webp"));
+    }
+
+    @Test
+    void rejectsMalformedBase64() {
+        stubImage("""
+            {"data": [{"b64_json": "%%%"}]}
+            """);
+
+        assertThatThrownBy(() -> task().run(runContext()))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("invalid Base64 image data");
+    }
+
+    @Test
+    void failsWhenProviderReturnsNoImage() {
+        stubImage("""
+            {"data": [{}]}
+            """);
+
+        assertThatThrownBy(() -> task().run(runContext()))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("no image URL or data");
+    }
+
+    private void stubImage(String body) {
         stubFor(
             post(urlEqualTo("/v1/images/generations"))
-                .willReturn(okJson("""
-                    {"data": [{"b64_json": "%s"}]}
-                    """.formatted(png)))
+                .willReturn(okJson(body))
         );
-
-        RunContext runContext = runContext();
-        ImageGeneration.Output output = task().run(runContext);
-
-        URI imageUri = URI.create(output.getImageUrl());
-        assertThat(imageUri.getScheme(), is("kestra"));
-        try (InputStream image = runContext.storage().getFile(imageUri)) {
-            assertThat(image.readAllBytes(), is(Base64.getDecoder().decode(png)));
-        }
     }
 
     private RunContext runContext() {
