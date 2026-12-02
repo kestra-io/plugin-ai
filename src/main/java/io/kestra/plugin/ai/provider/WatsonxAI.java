@@ -1,5 +1,7 @@
 package io.kestra.plugin.ai.provider;
 
+import java.time.Duration;
+
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 
 import io.kestra.core.exceptions.IllegalVariableEvaluationException;
@@ -84,6 +86,11 @@ public class WatsonxAI extends ModelProvider {
 
     @Override
     public ChatModel chatModel(RunContext runContext, ChatConfiguration configuration) throws IllegalVariableEvaluationException {
+        return chatModel(runContext, configuration, Duration.ofSeconds(120));
+    }
+
+    @Override
+    public ChatModel chatModel(RunContext runContext, ChatConfiguration configuration, Duration timeout) throws IllegalVariableEvaluationException {
         return WatsonxChatModel.builder()
             .baseUrl(runContext.render(this.baseUrl).as(String.class).orElse(null))
             .apiKey(runContext.render(this.apiKey).as(String.class).orElseThrow())
@@ -95,6 +102,7 @@ public class WatsonxAI extends ModelProvider {
             .logRequests(runContext.render(configuration.getLogRequests()).as(Boolean.class).orElse(false))
             .logResponses(runContext.render(configuration.getLogResponses()).as(Boolean.class).orElse(false))
             .maxOutputTokens(runContext.render(configuration.getMaxToken()).as(Integer.class).orElse(null))
+            .timeout(timeout)
             .responseFormat(configuration.computeResponseFormatOrNull(runContext))
             .build();
     }

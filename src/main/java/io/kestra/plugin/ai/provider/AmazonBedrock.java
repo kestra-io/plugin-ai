@@ -142,6 +142,7 @@ public class AmazonBedrock extends ModelProvider {
             .client(
                 BedrockRuntimeClient.builder()
                     .credentialsProvider(credentialsProvider)
+                    .overrideConfiguration(config -> config.apiCallTimeout(timeout))
                     .build()
             )
             .modelId(runContext.render(this.getModelName()).as(String.class).orElseThrow())
@@ -160,6 +161,7 @@ public class AmazonBedrock extends ModelProvider {
             .logger(runContext.logger())
             .returnThinking(runContext.render(configuration.getReturnThinking()).as(Boolean.class).orElse(null))
             .listeners(allListeners)
+            .timeout(timeout)
             .build();
     }
 
