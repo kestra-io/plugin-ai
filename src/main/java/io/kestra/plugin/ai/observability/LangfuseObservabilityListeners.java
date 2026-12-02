@@ -176,7 +176,7 @@ public final class LangfuseObservabilityListeners implements AutoCloseable {
         ModelProvider provider,
         ChatConfiguration chatConfiguration) {
         try {
-            var sharedOtel = resolveOpenTelemetryBean(runContext);
+            var sharedOtel = runContext.traces().getOpenTelemetry();
             var resolvedConfig = ResolvedConfig.from(runContext, observability);
             if (resolvedConfig == null) {
                 return NOOP;
@@ -462,20 +462,6 @@ public final class LangfuseObservabilityListeners implements AutoCloseable {
             }
         } catch (Exception e) {
             runContext.logger().warn("OpenTelemetry {} failed", operation, e);
-        }
-    }
-
-    @SuppressWarnings("deprecation")
-    private static OpenTelemetry resolveOpenTelemetryBean(RunContext runContext) {
-        if (!(runContext instanceof DefaultRunContext defaultRunContext)) {
-            return null;
-        }
-
-        try {
-            return defaultRunContext.services().additionalService(OpenTelemetry.class);
-        } catch (Exception e) {
-            runContext.logger().debug("Unable to resolve OpenTelemetry bean from run context", e);
-            return null;
         }
     }
 
