@@ -20,6 +20,8 @@ import io.kestra.plugin.ai.domain.ModelProvider;
 import dev.langchain4j.community.model.oracle.oci.genai.OciGenAiChatModel;
 import dev.langchain4j.community.model.oracle.oci.genai.OciGenAiCohereChatModel;
 import dev.langchain4j.model.chat.ChatModel;
+import dev.langchain4j.model.chat.request.ChatRequestParameters;
+import dev.langchain4j.model.chat.request.ResponseFormatType;
 import dev.langchain4j.model.embedding.EmbeddingModel;
 import dev.langchain4j.model.image.ImageModel;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -130,6 +132,13 @@ public class OciGenAI extends ModelProvider {
     }
 
     private ChatModel buildGenAiChatModel(RunContext runContext, ChatConfiguration configuration, String modelName) throws IllegalVariableEvaluationException {
+        var rResponseFormat = configuration.computeResponseFormatOrNull(runContext);
+        if (rResponseFormat != null && rResponseFormat.type() == ResponseFormatType.JSON) {
+            throw new IllegalArgumentException(
+                "Generic OCI GenAI models do not support JSON response format. Use a Cohere model or remove configuration.responseFormat."
+            );
+        }
+
         return OciGenAiChatModel.builder()
             .modelName(modelName)
             .compartmentId(runContext.render(this.getCompartmentId()).as(String.class).orElseThrow())
@@ -140,6 +149,9 @@ public class OciGenAI extends ModelProvider {
             .topK(runContext.render(configuration.getTopK()).as(Integer.class).orElse(null))
             .seed(runContext.render(configuration.getSeed()).as(Integer.class).orElse(null))
             .maxTokens(runContext.render(configuration.getMaxToken()).as(Integer.class).orElse(null))
+            .defaultRequestParameters(ChatRequestParameters.builder()
+                .responseFormat(rResponseFormat)
+                .build())
             .build();
     }
 
@@ -154,6 +166,9 @@ public class OciGenAI extends ModelProvider {
             .topK(runContext.render(configuration.getTopK()).as(Integer.class).orElse(null))
             .seed(runContext.render(configuration.getSeed()).as(Integer.class).orElse(null))
             .maxTokens(runContext.render(configuration.getMaxToken()).as(Integer.class).orElse(null))
+            .defaultRequestParameters(ChatRequestParameters.builder()
+                .responseFormat(configuration.computeResponseFormatOrNull(runContext))
+                .build())
             .build();
     }
 }

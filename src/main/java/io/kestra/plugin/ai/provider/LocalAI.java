@@ -13,6 +13,7 @@ import io.kestra.plugin.ai.domain.ChatConfiguration;
 import io.kestra.plugin.ai.domain.ModelProvider;
 
 import dev.langchain4j.model.chat.ChatModel;
+import dev.langchain4j.model.chat.request.ResponseFormatType;
 import dev.langchain4j.model.embedding.EmbeddingModel;
 import dev.langchain4j.model.image.ImageModel;
 import dev.langchain4j.model.localai.LocalAiChatModel;
@@ -84,6 +85,12 @@ public class LocalAI extends ModelProvider {
 
     @Override
     public ChatModel chatModel(RunContext runContext, ChatConfiguration configuration, Duration timeout) throws IllegalVariableEvaluationException {
+        if (configuration.computeResponseFormat(runContext).type() == ResponseFormatType.JSON) {
+            throw new IllegalArgumentException(
+                "LocalAI does not support a JSON response format: remove configuration.responseFormat or set its type to TEXT. "
+                    + "For JSON mode, use the OpenAI provider with baseUrl set to your LocalAI OpenAI-compatible endpoint."
+            );
+        }
         return LocalAiChatModel.builder()
             .modelName(runContext.render(this.getModelName()).as(String.class).orElseThrow())
             .baseUrl(runContext.render(this.baseUrl).as(String.class).orElseThrow()) // for local, it is required
