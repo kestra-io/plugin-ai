@@ -64,10 +64,10 @@ public class ImageGenerationTest {
                 )
         );
 
-        RunContext runContext = runContext();
-        ImageGeneration task = task();
+        var runContext = runContext();
+        var task = task();
         // WHEN
-        ImageGeneration.Output runOutput = task.run(runContext);
+        var runOutput = task.run(runContext);
 
         // THEN
         assertThat(runOutput.getImageUrl(), is("https://mock-image-url.com/image.png"));
