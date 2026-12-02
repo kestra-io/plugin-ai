@@ -84,6 +84,10 @@ public class LocalAI extends ModelProvider {
 
     @Override
     public ChatModel chatModel(RunContext runContext, ChatConfiguration configuration, Duration timeout) throws IllegalVariableEvaluationException {
+        if (configuration.getSeed() != null) {
+            throw new IllegalArgumentException("LocalAI models do not support setting the seed. Remove configuration.seed to use this provider.");
+        }
+
         return LocalAiChatModel.builder()
             .modelName(runContext.render(this.getModelName()).as(String.class).orElseThrow())
             .baseUrl(runContext.render(this.baseUrl).as(String.class).orElseThrow()) // for local, it is required
