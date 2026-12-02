@@ -103,6 +103,7 @@ public class WatsonxAI extends ModelProvider {
             .logResponses(runContext.render(configuration.getLogResponses()).as(Boolean.class).orElse(false))
             .maxOutputTokens(runContext.render(configuration.getMaxToken()).as(Integer.class).orElse(null))
             .timeout(timeout)
+            .responseFormat(configuration.computeResponseFormatOrNull(runContext))
             .build();
     }
 
