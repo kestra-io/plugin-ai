@@ -127,7 +127,7 @@ public class ImageGeneration extends Task implements RunnableTask<ImageGeneratio
         logger.debug("Generated Image URL: {}", imageUri);
 
         // send metrics for token usage
-        TokenUsage tokenUsage = TokenUsage.from(response.tokenUsage());
+        var tokenUsage = TokenUsage.from(response.tokenUsage());
         AIUtils.sendMetrics(runContext, tokenUsage);
 
         return Output.builder()
