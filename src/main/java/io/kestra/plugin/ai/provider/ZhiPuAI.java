@@ -154,6 +154,8 @@ public class ZhiPuAI extends ModelProvider {
             .stops(runContext.render(this.stops).asList(String.class))
             .maxRetries(runContext.render(this.maxRetries).as(Integer.class).orElse(3))
             .maxToken(rMaxToken)
+            .callTimeout(timeout)
+            .readTimeout(timeout)
             .listeners(allListeners)
             .build();
     }

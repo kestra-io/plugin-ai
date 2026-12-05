@@ -1,5 +1,6 @@
 package io.kestra.plugin.ai.provider;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
@@ -23,6 +24,7 @@ import jakarta.inject.Inject;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @ResourceLock("kestra-h2-flyway")
 @KestraTest
@@ -85,6 +87,23 @@ class ZhiPuAITest {
             postRequestedFor(urlPathMatching(".*/chat/completions"))
                 .withRequestBody(matchingJsonPath("$.max_tokens", equalTo("64")))
         );
+    }
+
+    @Test
+    void chatModel_shouldApplyTimeout() throws Exception {
+        wireMock.stubFor(post(urlPathMatching(".*/chat/completions"))
+            .atPriority(1)
+            .willReturn(okJson("{}").withFixedDelay(3000)));
+
+        var model = zhiPuAI().build().chatModel(
+            runContextFactory.of(Map.of()),
+            ChatConfiguration.builder().build(),
+            Duration.ofMillis(500),
+            List.of()
+        );
+
+        assertThatThrownBy(() -> model.chat("Hello"))
+            .hasStackTraceContaining("timed out");
     }
 
     private ZhiPuAI.ZhiPuAIBuilder<?, ?> zhiPuAI() {
