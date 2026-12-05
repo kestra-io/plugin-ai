@@ -1,5 +1,7 @@
 package io.kestra.plugin.ai.completion;
 
+import java.net.URI;
+import java.util.Base64;
 import java.util.Map;
 
 import org.junit.jupiter.api.AfterEach;
@@ -19,12 +21,17 @@ import io.kestra.plugin.ai.provider.OpenAI;
 import jakarta.inject.Inject;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.endsWith;
 import static org.hamcrest.Matchers.is;
 
 @ResourceLock("kestra-h2-flyway")
 @KestraTest
 public class ImageGenerationTest {
+
+    private static final String TINY_PNG =
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPj/HwADAgH/5ncLrgAAAABJRU5ErkJggg==";
 
     @Inject
     private RunContextFactory runContextFactory;
@@ -57,29 +64,10 @@ public class ImageGenerationTest {
                 )
         );
 
-        // GIVEN
-        RunContext runContext = runContextFactory.of(
-            Map.of(
-                "prompt", "Donald Duck in New York, cartoon style",
-                "apiKey", "demo",
-                "modelName", "dall-e-3",
-                "endpoint", "http://localhost:" + wireMockServer.port() + "/v1"
-            )
-        );
-
-        ImageGeneration task = ImageGeneration.builder()
-            .prompt(Property.ofExpression("{{ prompt }}"))
-            .provider(
-                OpenAI.builder()
-                    .type(OpenAI.class.getName())
-                    .apiKey(Property.ofExpression("{{ apiKey }}"))
-                    .modelName(Property.ofExpression("{{ modelName }}"))
-                    .baseUrl(Property.ofExpression("{{ endpoint }}"))
-                    .build()
-            )
-            .build();
+        var runContext = runContext();
+        var task = task();
         // WHEN
-        ImageGeneration.Output runOutput = task.run(runContext);
+        var runOutput = task.run(runContext);
 
         // THEN
         assertThat(runOutput.getImageUrl(), is("https://mock-image-url.com/image.png"));
@@ -91,6 +79,88 @@ public class ImageGenerationTest {
                 .withRequestBody(matchingJsonPath("$.prompt", equalTo("Donald Duck in New York, cartoon style")))
                 .withHeader("Authorization", matching("Bearer demo"))
         );
+    }
+
+    @Test
+    void storesBase64Image() throws Exception {
+        stubImage("""
+            {"data": [{"b64_json": "%s"}]}
+            """.formatted(TINY_PNG));
+
+        var runContext = runContext();
+        var output = task().run(runContext);
+
+        var imageUri = URI.create(output.getImageUrl());
+        assertThat(imageUri.getScheme(), is("kestra"));
+        assertThat(output.getImageUrl(), endsWith("generated-image.png"));
+        try (var image = runContext.storage().getFile(imageUri)) {
+            assertThat(image.readAllBytes(), is(Base64.getDecoder().decode(TINY_PNG)));
+        }
+    }
+
+    @Test
+    void storesBase64ImageUsingOutputFormat() throws Exception {
+        stubImage("""
+            {"output_format": "webp", "data": [{"b64_json": "%s"}]}
+            """.formatted(TINY_PNG));
+
+        var output = task().run(runContext());
+
+        assertThat(output.getImageUrl(), endsWith("generated-image.webp"));
+    }
+
+    @Test
+    void rejectsMalformedBase64() {
+        stubImage("""
+            {"data": [{"b64_json": "%%%"}]}
+            """);
+
+        assertThatThrownBy(() -> task().run(runContext()))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("invalid Base64 image data");
+    }
+
+    @Test
+    void failsWhenProviderReturnsNoImage() {
+        stubImage("""
+            {"data": [{}]}
+            """);
+
+        assertThatThrownBy(() -> task().run(runContext()))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("no image URL or data");
+    }
+
+    private void stubImage(String body) {
+        stubFor(
+            post(urlEqualTo("/v1/images/generations"))
+                .willReturn(okJson(body))
+        );
+    }
+
+    private RunContext runContext() {
+        return runContextFactory.of(
+            Map.of(
+                "prompt", "Donald Duck in New York, cartoon style",
+                "apiKey", "demo",
+                "modelName", "dall-e-3",
+                "endpoint", "http://localhost:" + wireMockServer.port() + "/v1"
+            )
+        );
+    }
+
+    private ImageGeneration task() {
+        return ImageGeneration.builder()
+            .prompt(Property.ofExpression("{{ prompt }}"))
+            .provider(
+                OpenAI.builder()
+                    .type(OpenAI.class.getName())
+                    .apiKey(Property.ofExpression("{{ apiKey }}"))
+                    .modelName(Property.ofExpression("{{ modelName }}"))
+                    .baseUrl(Property.ofExpression("{{ endpoint }}"))
+                    .build()
+            )
+            .build();
     }
 
 }
