@@ -243,7 +243,7 @@ public class JSONStructuredExtraction extends Task implements RunnableTask<JSONS
         String rSystemMessage = runContext.render(systemMessage).as(String.class).orElseThrow();
 
         // Input guardrail check
-        String inputViolation = GuardrailsEvaluator.checkInput(guardrails, rPrompt, runContext);
+        String inputViolation = GuardrailsEvaluator.checkInput(guardrails, CompletionInputContentUtils.inputText(rPrompt, rContentBlocks), runContext);
         if (inputViolation != null) {
             return buildGuardrailViolationOutput(logger, "Input guardrail violated: {}", inputViolation, "Input guardrail: ", AIUtils.modelName(runContext, provider, null));
         }

@@ -180,7 +180,7 @@ public class Classification extends Task implements RunnableTask<Classification.
         String rSystemMessage = runContext.render(systemMessage).as(String.class, Map.of("classes", rClasses)).orElseThrow();
 
         // Input guardrail check
-        String inputViolation = GuardrailsEvaluator.checkInput(guardrails, rPrompt, runContext);
+        String inputViolation = GuardrailsEvaluator.checkInput(guardrails, CompletionInputContentUtils.inputText(rPrompt, rContentBlocks), runContext);
         if (inputViolation != null) {
             return buildGuardrailViolationOutput(logger, "Input guardrail violated: {}", inputViolation, "Input guardrail: ", AIUtils.modelName(runContext, provider, null));
         }
