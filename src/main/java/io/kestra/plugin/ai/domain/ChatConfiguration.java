@@ -135,6 +135,10 @@ public class ChatConfiguration {
         return responseFormat.to(runContext);
     }
 
+    public dev.langchain4j.model.chat.request.ResponseFormat computeResponseFormatOrNull(RunContext runContext) throws IllegalVariableEvaluationException {
+        return responseFormat == null ? null : responseFormat.to(runContext);
+    }
+
     public boolean computeStrictJsonMode(RunContext runContext) throws IllegalVariableEvaluationException {
         if (responseFormat == null) {
             return false;
