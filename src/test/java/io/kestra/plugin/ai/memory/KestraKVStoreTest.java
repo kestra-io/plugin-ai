@@ -14,6 +14,7 @@ import io.kestra.core.runners.RunContext;
 import io.kestra.core.utils.IdUtils;
 import io.kestra.plugin.ai.ContainerTest;
 import io.kestra.plugin.ai.domain.ChatConfiguration;
+import io.kestra.plugin.ai.domain.MemoryProvider.Drop;
 import io.kestra.plugin.ai.provider.Ollama;
 import io.kestra.plugin.ai.rag.ChatCompletion;
 
@@ -123,5 +124,49 @@ class KestraKVStoreTest extends ContainerTest {
         memory.close(rcB, null);
 
         assertThat(memory.chatMemory(rcB).messages()).isEmpty();
+    }
+
+    @Test
+    void dropAfterTaskRunStillLoadsPreviousMessages() throws Exception {
+        RunContext runContext = seededConversation();
+        var memory = KestraKVStore.builder()
+            .memoryId(Property.ofExpression("{{ conv }}"))
+            .drop(Property.ofValue(Drop.AFTER_TASKRUN))
+            .build();
+
+        ChatMemory loaded = memory.chatMemory(runContext);
+        assertThat(loaded.messages().toString()).contains("My name is John");
+
+        // the conversation is dropped once the task is done
+        memory.close(runContext, loaded);
+        assertThat(KestraKVStore.builder().memoryId(Property.ofExpression("{{ conv }}")).build().chatMemory(runContext).messages()).isEmpty();
+    }
+
+    @Test
+    void dropBeforeTaskRunStartsWithEmptyMemory() throws Exception {
+        RunContext runContext = seededConversation();
+        var memory = KestraKVStore.builder()
+            .memoryId(Property.ofExpression("{{ conv }}"))
+            .drop(Property.ofValue(Drop.BEFORE_TASKRUN))
+            .build();
+
+        ChatMemory loaded = memory.chatMemory(runContext);
+        assertThat(loaded.messages()).isEmpty();
+
+        // the new conversation is kept after the task
+        loaded.add(UserMessage.from("My name is Jane"));
+        memory.close(runContext, loaded);
+        assertThat(KestraKVStore.builder().memoryId(Property.ofExpression("{{ conv }}")).build().chatMemory(runContext).messages().toString())
+            .contains("Jane")
+            .doesNotContain("John");
+    }
+
+    private RunContext seededConversation() throws Exception {
+        RunContext runContext = runContextFactory.of("io.kestra.plugin.ai.memory", Map.of("conv", "conv-" + IdUtils.create()));
+        var memory = KestraKVStore.builder().memoryId(Property.ofExpression("{{ conv }}")).build();
+        ChatMemory chatMemory = memory.chatMemory(runContext);
+        chatMemory.add(UserMessage.from("My name is John"));
+        memory.close(runContext, chatMemory);
+        return runContext;
     }
 }
