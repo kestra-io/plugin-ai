@@ -1,0 +1,100 @@
+package io.kestra.plugin.ai.tool;
+
+import java.util.Map;
+
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+
+import io.kestra.core.exceptions.IllegalVariableEvaluationException;
+import io.kestra.core.models.annotations.Example;
+import io.kestra.core.models.annotations.Plugin;
+import io.kestra.core.models.annotations.PluginProperty;
+import io.kestra.core.models.property.Property;
+import io.kestra.core.runners.RunContext;
+import io.kestra.plugin.ai.domain.SearchApiEngines;
+import io.kestra.plugin.ai.domain.ToolProvider;
+
+import dev.langchain4j.agent.tool.ToolSpecification;
+import dev.langchain4j.service.tool.ToolExecutor;
+import dev.langchain4j.web.search.WebSearchEngine;
+import dev.langchain4j.web.search.WebSearchTool;
+import dev.langchain4j.web.search.searchapi.SearchApiWebSearchEngine;
+import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.NotNull;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.experimental.SuperBuilder;
+
+@Getter
+@SuperBuilder
+@NoArgsConstructor
+@AllArgsConstructor
+@Plugin(
+    examples = {
+        @Example(
+            title = "Agent searching the web using the SearchApi API",
+            full = true,
+            code = {
+                """
+                    id: agent_with_searchapi
+                    namespace: company.ai
+
+                    inputs:
+                      - id: prompt
+                        type: STRING
+                        defaults: What is the latest Kestra release and what new features does it include? (name 10 new features)
+
+                    tasks:
+                      - id: agent
+                        type: io.kestra.plugin.ai.agent.AIAgent
+                        prompt: "{{ inputs.prompt }}"
+                        provider:
+                          type: io.kestra.plugin.ai.provider.GoogleGemini
+                          modelName: gemini-3.5-flash-lite
+                          apiKey: "{{ secret('GEMINI_API_KEY') }}"
+                        tools:
+                          - type: io.kestra.plugin.ai.tool.SearchApiWebSearch
+                            apiKey: "{{ secret('SEARCHAPI_API_KEY') }}"
+                            engine: google
+                    """
+            }
+        ),
+    }
+)
+@JsonDeserialize
+@Schema(
+    title = "Search the web with SearchApi",
+    description = """
+        Uses SearchApi to fetch live results for the agent from Google, Google News, Bing, Bing News or Baidu. Requires a SearchApi API key; queries count against your SearchApi quota."""
+)
+public class SearchApiWebSearch extends ToolProvider {
+    @Schema(
+        title = "SearchApi API Key",
+        description = "SearchApi API key authorizing web-search calls, obtainable from [the SearchApi website](https://www.searchapi.io). Store it as a Kestra secret rather than inline. No default: this property is required.",
+        example = "{{ secret('SEARCHAPI_API_KEY') }}"
+    )
+    @NotNull
+    @PluginProperty(secret = true, group = "main")
+    private Property<String> apiKey;
+
+    @Schema(
+        title = "Search engine",
+        description = "SearchApi engine to query. Supported values: `google`, `google_news`, `bing`, `bing_news`, `baidu`. Defaults to `google`.",
+        example = "google_news"
+    )
+    @NotNull
+    @Builder.Default
+    @PluginProperty(group = "main")
+    private Property<String> engine = Property.ofValue(SearchApiEngines.DEFAULT);
+
+    @Override
+    public Map<ToolSpecification, ToolExecutor> tool(RunContext runContext, Map<String, Object> additionalVariables) throws IllegalVariableEvaluationException {
+        final WebSearchEngine searchEngine = SearchApiWebSearchEngine.builder()
+            .apiKey(runContext.render(this.apiKey).as(String.class, additionalVariables).orElseThrow())
+            .engine(SearchApiEngines.validate(runContext.render(this.engine).as(String.class, additionalVariables).orElse(SearchApiEngines.DEFAULT)))
+            .build();
+
+        return extract(new WebSearchTool(searchEngine));
+    }
+}
