@@ -85,6 +85,10 @@ public class LocalAI extends ModelProvider {
 
     @Override
     public ChatModel chatModel(RunContext runContext, ChatConfiguration configuration, Duration timeout) throws IllegalVariableEvaluationException {
+        if (configuration.getSeed() != null) {
+            throw new IllegalArgumentException("LocalAI models do not support setting the seed. Remove configuration.seed to use this provider.");
+        }
+
         if (configuration.computeResponseFormat(runContext).type() == ResponseFormatType.JSON) {
             throw new IllegalArgumentException(
                 "LocalAI does not support a JSON response format: remove configuration.responseFormat or set its type to TEXT. "
