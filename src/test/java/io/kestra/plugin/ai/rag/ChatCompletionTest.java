@@ -26,6 +26,7 @@ import io.kestra.plugin.ai.provider.Ollama;
 import io.kestra.plugin.ai.provider.OpenAI;
 import io.kestra.plugin.ai.retriever.GoogleCustomWebSearch;
 import io.kestra.plugin.ai.retriever.TavilyWebSearch;
+import io.kestra.plugin.ai.retriever.SearchApiWebSearch;
 import io.kestra.plugin.ai.tool.CodeExecution;
 
 import dev.langchain4j.exception.RateLimitException;
@@ -40,6 +41,7 @@ class ChatCompletionTest extends ContainerTest {
     private final String GOOGLE_API_KEY = System.getenv("GOOGLE_API_KEY");
     private final String GOOGLE_CSI = System.getenv("GOOGLE_CSI_KEY");
     private final String TAVILY_API_KEY = System.getenv("TAVILY_API_KEY");
+    private final String SEARCHAPI_API_KEY = System.getenv("SEARCHAPI_API_KEY");
     private final String RAPID_API_KEY = System.getenv("RAPID_API_KEY");
     private final String OPENAI_API_KEY = System.getenv("OPENAI_API_KEY");
 
@@ -434,5 +436,68 @@ class ChatCompletionTest extends ContainerTest {
             .run(runContext);
 
         assertThat(embeddings.closed).isTrue();
+    }
+
+    @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(
+            named = "SEARCHAPI_API_KEY",
+            matches = ".+")
+    @Test
+    void rag_givenSearchApiWebSearch() throws Exception {
+        RunContext runContext = runContextFactory.of(
+                "namespace", Map.of(
+                        "modelName", "tinydolphin",
+                        "embeddingModelName", "chroma/all-minilm-l6-v2-f32",
+                        "endpoint", ollamaEndpoint,
+                        "apikey", SEARCHAPI_API_KEY));
+
+        var ingest = IngestDocument.builder()
+                .provider(
+                        Ollama.builder()
+                                .type(Ollama.class.getName())
+                                .modelName(Property.ofExpression("{{ embeddingModelName }}"))
+                                .endpoint(Property.ofExpression("{{ endpoint }}"))
+                                .build())
+                .embeddings(KestraKVStore.builder().build())
+                .fromDocuments(List.of(
+                        IngestDocument.InlineDocument.builder()
+                                .content(Property.ofValue("Kestra is an open-source orchestration platform."))
+                                .build()))
+                .build();
+
+        IngestDocument.Output ingestOutput = ingest.run(runContext);
+        assertThat(ingestOutput.getIngestedDocuments()).isEqualTo(1);
+
+        var rag = ChatCompletion.builder()
+                .chatProvider(
+                        Ollama.builder()
+                                .type(Ollama.class.getName())
+                                .modelName(Property.ofExpression("{{ modelName }}"))
+                                .endpoint(Property.ofExpression("{{ endpoint }}"))
+                                .build())
+                .embeddingProvider(
+                        Ollama.builder()
+                                .type(Ollama.class.getName())
+                                .modelName(Property.ofExpression("{{ embeddingModelName }}"))
+                                .endpoint(Property.ofExpression("{{ endpoint }}"))
+                                .build())
+                .embeddings(KestraKVStore.builder().build())
+                .prompt(Property.ofValue("What is the latest Kestra release?"))
+                .contentRetrievers(
+                        Property.ofValue(List.of(
+                                SearchApiWebSearch.builder()
+                                        .apiKey(Property.ofExpression("{{ apikey }}"))
+                                        .engine(Property.ofValue(
+                                                io.kestra.plugin.ai.domain.SearchApiEngine.GOOGLE))
+                                        .build())))
+                .chatConfiguration(
+                        ChatConfiguration.builder()
+                                .temperature(Property.ofValue(0.1))
+                                .seed(Property.ofValue(123456789))
+                                .build())
+                .build();
+
+        var ragOutput = rag.run(runContext);
+        assertThat(ragOutput.getTextOutput()).isNotNull();
+        assertThat(ragOutput.getSources()).isNotEmpty();
     }
 }
