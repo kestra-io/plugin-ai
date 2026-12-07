@@ -156,7 +156,7 @@ public class ImageGeneration extends Task implements RunnableTask<ImageGeneratio
             return Base64.getDecoder().decode(base64Data);
         } catch (IllegalArgumentException e) {
             throw new IllegalStateException(
-                "The image provider returned invalid Base64 image data; check that the endpoint is OpenAI-compatible",
+                "The image provider returned invalid Base64 image data; check that the provider endpoint and model support inline image responses",
                 e
             );
         }
