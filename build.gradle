@@ -15,8 +15,10 @@ plugins {
 
 def isBuildSnapshot = version.toString().endsWith("-SNAPSHOT")
 
-def langchain4jVersion = "1.22.0"
-def langchain4jBetaVersion = "1.22.0-beta32"
+def langchain4jVersion = "1.24.0"
+def langchain4jBetaVersion = "1.24.0-beta34"
+// Last langchain4j-mcp release shipping HttpMcpTransport (legacy SSE), see the pin note in dependencies.
+def langchain4jMcpVersion = "1.13.0-beta23"
 
 repositories {
     mavenLocal()
@@ -48,6 +50,9 @@ configurations.configureEach {
         'com.fasterxml.jackson.core:jackson-core:2.22.3'
     // SEC-0369: platform BOM pins guava 33.7.1-jre, remove once it ships >= 33.7.2.
     resolutionStrategy.force 'com.google.guava:guava:33.7.2-jre'
+    // Kestra platform BOMs from 2.2 enforce langchain4j-mcp 1.24, which has no HttpMcpTransport: force the pin past them.
+    resolutionStrategy.force "dev.langchain4j:langchain4j-mcp:${langchain4jMcpVersion}",
+        "dev.langchain4j:langchain4j-mcp-docker:${langchain4jMcpVersion}"
 }
 
 dependencies {
@@ -123,7 +128,6 @@ dependencies {
     // via an "endpoint" SSE event) with no replacement - StreamableHttpMcpTransport only speaks
     // the modern Streamable HTTP protocol (direct POST), so it 404s against legacy SSE-only
     // servers such as mcp/everything's sse.js.
-    def langchain4jMcpVersion = "1.13.0-beta23"
     implementation "dev.langchain4j:langchain4j-mcp:${langchain4jMcpVersion}"
     implementation "dev.langchain4j:langchain4j-mcp-docker:${langchain4jMcpVersion}"
 
