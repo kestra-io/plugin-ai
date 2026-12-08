@@ -29,6 +29,8 @@ repositories {
 }
 
 final targetJavaVersion = JavaVersion.VERSION_25
+// OkHttp version Kestra provides at runtime (through opentelemetry-exporter-sender-okhttp)
+final kestraOkHttpVersion = "5.1.0"
 
 java {
     sourceCompatibility = targetJavaVersion
@@ -53,6 +55,11 @@ configurations.configureEach {
     // Kestra platform BOMs from 2.2 enforce langchain4j-mcp 1.24, which has no HttpMcpTransport: force the pin past them.
     resolutionStrategy.force "dev.langchain4j:langchain4j-mcp:${langchain4jMcpVersion}",
         "dev.langchain4j:langchain4j-mcp-docker:${langchain4jMcpVersion}"
+    // OkHttp core and Okio are not shaded (see shadowJar): Kestra provides them, as OkHttp 5. The add-ons it does not
+    // provide are shaded, so they must match that major version: okhttp-sse 4.x calls okhttp3.internal.Util, which
+    // OkHttp 5 removed (#600).
+    resolutionStrategy.force "com.squareup.okhttp3:logging-interceptor:${kestraOkHttpVersion}",
+        "com.squareup.okhttp3:okhttp-sse:${kestraOkHttpVersion}"
 }
 
 dependencies {
@@ -344,7 +351,12 @@ shadowJar {
     exclude "org/slf4j/**"
     exclude "ch/qos/logback/**"
     exclude "com/fasterxml/jackson/**"
-    exclude "okhttp3/**"
+    // OkHttp core and Okio come from Kestra: shading them splits okio types across classloaders (#326). The OkHttp
+    // add-ons are not provided by Kestra, so keep them, or DashScope and Pinecone fail with NoClassDefFoundError (#600).
+    exclude { element ->
+        def path = element.path
+        path.startsWith("okhttp3/") && !(path.startsWith("okhttp3/logging/") || path.startsWith("okhttp3/sse/"))
+    }
     exclude "okio/**"
     exclude "META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA"
     exclude "META-INF/INDEX.LIST"
@@ -430,6 +442,83 @@ tasks.register("verifyShadedJacksonModules") {
     }
 }
 check.dependsOn verifyShadedJacksonModules
+
+// What Kestra provides to plugins at runtime for the OkHttp check below.
+configurations {
+    kestraProvidedOkHttp
+}
+dependencies {
+    kestraProvidedOkHttp enforcedPlatform("io.kestra:platform:$kestraVersion")
+    kestraProvidedOkHttp "com.squareup.okhttp3:okhttp-jvm:${kestraOkHttpVersion}"
+    kestraProvidedOkHttp "org.slf4j:slf4j-api"
+}
+
+// shadowJar keeps OkHttp core and Okio out of the JAR, as Kestra provides them (#326), but must keep the OkHttp add-ons
+// Kestra does not provide (#600). Checks the JAR content, then loads the JAR plugin-first over a parent loader that
+// holds only what Kestra provides, like PluginClassLoader, and builds DashScope's OkHttp client.
+tasks.register("verifyShadedOkHttp") {
+    dependsOn shadowJar
+    def providedOkHttp = configurations.kestraProvidedOkHttp
+    inputs.files(providedOkHttp)
+    doLast {
+        def jarFile = shadowJar.archiveFile.get().asFile
+        new java.util.zip.ZipFile(jarFile).withCloseable { zip ->
+            def required = [
+                "okhttp3/logging/HttpLoggingInterceptor.class", // DashScope, Pinecone
+                "okhttp3/sse/EventSources.class",               // DashScope streaming
+                "okhttp3/sse/internal/RealEventSource.class",
+            ]
+            def missing = required.findAll { zip.getEntry(it) == null }
+            if (missing) {
+                throw new GradleException("${missing} missing from ${jarFile.name} -- Kestra does not provide the OkHttp add-ons, so DashScope and Pinecone fail with NoClassDefFoundError (#600).")
+            }
+            def forbidden = ["okhttp3/OkHttpClient.class", "okhttp3/ResponseBody.class", "okio/BufferedSource.class"]
+            def shaded = forbidden.findAll { zip.getEntry(it) != null }
+            if (shaded) {
+                throw new GradleException("${shaded} shaded into ${jarFile.name} -- OkHttp core and Okio must come from Kestra, or Tavily fails with a LinkageError (#326).")
+            }
+        }
+
+        def parent = new URLClassLoader(providedOkHttp.files.collect { it.toURI().toURL() } as URL[], ClassLoader.getPlatformClassLoader())
+        // Plugin first except for the JDK and SLF4J, which shadowJar excludes as well.
+        def plugin = new URLClassLoader([jarFile.toURI().toURL()] as URL[], parent) {
+            @Override
+            protected Class<?> loadClass(String name, boolean resolve) {
+                synchronized (getClassLoadingLock(name)) {
+                    def loaded = findLoadedClass(name)
+                    if (loaded == null && !(name.startsWith("java.") || name.startsWith("javax.") || name.startsWith("org.slf4j."))) {
+                        try {
+                            loaded = findClass(name)
+                        } catch (ClassNotFoundException ignored) {
+                        }
+                    }
+                    if (loaded == null) {
+                        loaded = super.loadClass(name, false)
+                    }
+                    if (resolve) {
+                        resolveClass(loaded)
+                    }
+                    return loaded
+                }
+            }
+        }
+        try {
+            // Builds an OkHttpClient with HttpLoggingInterceptor: the call that failed in #600.
+            def client = plugin.loadClass("com.alibaba.dashscope.protocol.okhttp.OkHttpClientFactory")
+                .getMethod("getOkHttpClient").invoke(null)
+            plugin.loadClass("okhttp3.sse.EventSources").getMethod("createFactory", plugin.loadClass("okhttp3.OkHttpClient")).invoke(null, client)
+            if (client.getClass().classLoader != parent) {
+                throw new GradleException("okhttp3.OkHttpClient was loaded from ${jarFile.name} instead of Kestra's classpath (#326).")
+            }
+        } catch (java.lang.reflect.InvocationTargetException e) {
+            throw new GradleException("DashScope cannot build its OkHttp client from ${jarFile.name} with Kestra's OkHttp: ${e.cause}", e.cause)
+        } finally {
+            plugin.close()
+            parent.close()
+        }
+    }
+}
+check.dependsOn verifyShadedOkHttp
 
 /**********************************************************************************************************************\
  * Version
