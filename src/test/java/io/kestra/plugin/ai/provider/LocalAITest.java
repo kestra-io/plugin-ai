@@ -17,6 +17,8 @@ import io.kestra.plugin.ai.domain.ChatConfiguration;
 import dev.langchain4j.model.chat.request.ResponseFormatType;
 import jakarta.inject.Inject;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
@@ -66,15 +68,17 @@ class LocalAITest {
     }
 
     @Test
-    void chatModel_shouldRejectSeedBeforeSendingRequest() {
+    void chatModel_shouldForwardSeed() throws Exception {
         wireMock.stubFor(post(urlPathMatching(".*/chat/completions")).willReturn(okJson(RESPONSE)));
         var configuration = ChatConfiguration.builder().seed(Property.ofValue(42)).build();
 
-        assertThatThrownBy(() -> localAi().chatModel(runContextFactory.of(Map.of()), configuration, Duration.ofSeconds(5)).chat("Hello"))
-            .isInstanceOf(IllegalArgumentException.class)
-            .hasMessage("LocalAI models do not support setting the seed. Remove configuration.seed to use this provider.");
+        var model = localAi().chatModel(runContextFactory.of(Map.of()), configuration, Duration.ofSeconds(5));
 
-        wireMock.verify(0, postRequestedFor(urlPathMatching(".*/chat/completions")));
+        assertThat(model.chat("Hello")).isEqualTo("Hello John");
+        wireMock.verify(
+            postRequestedFor(urlPathMatching(".*/chat/completions"))
+                .withRequestBody(matchingJsonPath("$.seed", equalTo("42")))
+        );
     }
 
     @Test

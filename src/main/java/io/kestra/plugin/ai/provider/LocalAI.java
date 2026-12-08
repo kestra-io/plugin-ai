@@ -16,8 +16,8 @@ import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.request.ResponseFormatType;
 import dev.langchain4j.model.embedding.EmbeddingModel;
 import dev.langchain4j.model.image.ImageModel;
-import dev.langchain4j.model.localai.LocalAiChatModel;
 import dev.langchain4j.model.localai.LocalAiEmbeddingModel;
+import dev.langchain4j.model.openai.OpenAiChatModel;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
 import lombok.AllArgsConstructor;
@@ -85,21 +85,19 @@ public class LocalAI extends ModelProvider {
 
     @Override
     public ChatModel chatModel(RunContext runContext, ChatConfiguration configuration, Duration timeout) throws IllegalVariableEvaluationException {
-        if (configuration.getSeed() != null) {
-            throw new IllegalArgumentException("LocalAI models do not support setting the seed. Remove configuration.seed to use this provider.");
-        }
-
         if (configuration.computeResponseFormat(runContext).type() == ResponseFormatType.JSON) {
             throw new IllegalArgumentException(
                 "LocalAI does not support a JSON response format: remove configuration.responseFormat or set its type to TEXT. "
                     + "For JSON mode, use the OpenAI provider with baseUrl set to your LocalAI OpenAI-compatible endpoint."
             );
         }
-        return LocalAiChatModel.builder()
+        return OpenAiChatModel.builder()
             .modelName(runContext.render(this.getModelName()).as(String.class).orElseThrow())
             .baseUrl(runContext.render(this.baseUrl).as(String.class).orElseThrow()) // for local, it is required
+            .apiKey("not-needed")
             .temperature(runContext.render(configuration.getTemperature()).as(Double.class).orElse(null))
             .topP(runContext.render(configuration.getTopP()).as(Double.class).orElse(null))
+            .seed(runContext.render(configuration.getSeed()).as(Integer.class).orElse(null))
             .logRequests(runContext.render(configuration.getLogRequests()).as(Boolean.class).orElse(false))
             .logResponses(runContext.render(configuration.getLogResponses()).as(Boolean.class).orElse(false))
             .maxTokens(runContext.render(configuration.getMaxToken()).as(Integer.class).orElse(null))
