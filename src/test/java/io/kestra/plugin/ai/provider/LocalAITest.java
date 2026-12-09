@@ -82,6 +82,19 @@ class LocalAITest {
     }
 
     @Test
+    void chatModel_shouldDefaultTemperatureWhenNotSet() throws Exception {
+        wireMock.stubFor(post(urlPathMatching(".*/chat/completions")).willReturn(okJson(RESPONSE)));
+
+        var model = localAi().chatModel(runContextFactory.of(Map.of()), ChatConfiguration.builder().build(), Duration.ofSeconds(5));
+
+        assertThat(model.chat("Hello")).isEqualTo("Hello John");
+        wireMock.verify(
+            postRequestedFor(urlPathMatching(".*/chat/completions"))
+                .withRequestBody(matchingJsonPath("$.temperature", equalTo("0.7")))
+        );
+    }
+
+    @Test
     void chatModel_shouldRejectJsonResponseFormat() {
         var configuration = ChatConfiguration.builder()
             .responseFormat(ChatConfiguration.ResponseFormat.builder().type(Property.ofValue(ResponseFormatType.JSON)).build())

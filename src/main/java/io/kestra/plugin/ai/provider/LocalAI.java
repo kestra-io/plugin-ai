@@ -95,7 +95,7 @@ public class LocalAI extends ModelProvider {
             .modelName(runContext.render(this.getModelName()).as(String.class).orElseThrow())
             .baseUrl(runContext.render(this.baseUrl).as(String.class).orElseThrow()) // for local, it is required
             .apiKey("not-needed")
-            .temperature(runContext.render(configuration.getTemperature()).as(Double.class).orElse(null))
+            .temperature(runContext.render(configuration.getTemperature()).as(Double.class).orElse(0.7)) // keep the LocalAiChatModel default
             .topP(runContext.render(configuration.getTopP()).as(Double.class).orElse(null))
             .seed(runContext.render(configuration.getSeed()).as(Integer.class).orElse(null))
             .logRequests(runContext.render(configuration.getLogRequests()).as(Boolean.class).orElse(false))
