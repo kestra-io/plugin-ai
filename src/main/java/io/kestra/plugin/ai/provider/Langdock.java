@@ -230,6 +230,7 @@ public class Langdock extends ModelProvider {
             .baseUrl(Property.ofValue(rBaseUrl))
             .clientPem(this.getClientPem())
             .caPem(this.getCaPem())
+            .proxy(this.getProxy())
             .build();
     }
 
@@ -241,6 +242,7 @@ public class Langdock extends ModelProvider {
             .baseUrl(Property.ofValue(rBaseUrl))
             .clientPem(this.getClientPem())
             .caPem(this.getCaPem())
+            .proxy(this.getProxy())
             .build();
     }
 

@@ -3,11 +3,14 @@ package io.kestra.plugin.ai.embeddings;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 
 import io.kestra.core.exceptions.IllegalVariableEvaluationException;
+import io.kestra.core.http.client.configurations.ProxyConfiguration;
 import io.kestra.core.models.annotations.Example;
 import io.kestra.core.models.annotations.Plugin;
 import io.kestra.core.models.property.Property;
 import io.kestra.core.runners.RunContext;
 import io.kestra.plugin.ai.domain.EmbeddingStoreProvider;
+import io.kestra.plugin.ai.http.ApacheHttpClientBuilder;
+import io.kestra.plugin.ai.http.ProxySettings;
 
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.store.embedding.EmbeddingStore;
@@ -74,16 +77,30 @@ public class Chroma extends EmbeddingStoreProvider {
     @PluginProperty(group = "main")
     private Property<String> collectionName;
 
+    @Schema(
+        title = "Proxy configuration",
+        description = ProxySettings.DESCRIPTION,
+        example = ProxySettings.EXAMPLE
+    )
+    @PluginProperty(group = "connection")
+    private ProxyConfiguration proxy;
+
     @Override
     public EmbeddingStore<TextSegment> embeddingStore(RunContext runContext, int dimension, boolean drop) throws IllegalVariableEvaluationException {
 
         // dimension is useless since the given embedding dimension will be used inside Chroma
 
         var renderedCollectionName = runContext.render(collectionName).as(String.class).orElseThrow();
-        var store = ChromaEmbeddingStore.builder()
+        var storeBuilder = ChromaEmbeddingStore.builder()
             .baseUrl(runContext.render(baseUrl).as(String.class).orElseThrow())
-            .collectionName(renderedCollectionName)
-            .build();
+            .collectionName(renderedCollectionName);
+
+        var httpClientBuilder = ApacheHttpClientBuilder.forProxy(runContext, proxy);
+        if (httpClientBuilder != null) {
+            storeBuilder.httpClientBuilder(httpClientBuilder);
+        }
+
+        var store = storeBuilder.build();
 
         if (drop) {
             store.removeAll();

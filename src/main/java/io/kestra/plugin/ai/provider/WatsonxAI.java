@@ -1,5 +1,12 @@
 package io.kestra.plugin.ai.provider;
 
+import java.net.Authenticator;
+import java.net.InetSocketAddress;
+import java.net.PasswordAuthentication;
+import java.net.Proxy;
+import java.net.ProxySelector;
+import java.net.http.HttpClient;
+
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 
 import io.kestra.core.exceptions.IllegalVariableEvaluationException;
@@ -84,7 +91,7 @@ public class WatsonxAI extends ModelProvider {
 
     @Override
     public ChatModel chatModel(RunContext runContext, ChatConfiguration configuration) throws IllegalVariableEvaluationException {
-        return WatsonxChatModel.builder()
+        var builder = WatsonxChatModel.builder()
             .baseUrl(runContext.render(this.baseUrl).as(String.class).orElse(null))
             .apiKey(runContext.render(this.apiKey).as(String.class).orElseThrow())
             .projectId(runContext.render(this.projectId).as(String.class).orElseThrow())
@@ -95,8 +102,14 @@ public class WatsonxAI extends ModelProvider {
             .logRequests(runContext.render(configuration.getLogRequests()).as(Boolean.class).orElse(false))
             .logResponses(runContext.render(configuration.getLogResponses()).as(Boolean.class).orElse(false))
             .maxOutputTokens(runContext.render(configuration.getMaxToken()).as(Integer.class).orElse(null))
-            .responseFormat(configuration.computeResponseFormatOrNull(runContext))
-            .build();
+            .responseFormat(configuration.computeResponseFormatOrNull(runContext));
+
+        var httpClient = proxiedHttpClient(runContext);
+        if (httpClient != null) {
+            builder.httpClient(httpClient);
+        }
+
+        return builder.build();
     }
 
     @Override
@@ -106,11 +119,48 @@ public class WatsonxAI extends ModelProvider {
 
     @Override
     public EmbeddingModel embeddingModel(RunContext runContext) throws IllegalVariableEvaluationException {
-        return WatsonxEmbeddingModel.builder()
+        var builder = WatsonxEmbeddingModel.builder()
             .baseUrl(runContext.render(this.baseUrl).as(String.class).orElse(null))
             .apiKey(runContext.render(this.apiKey).as(String.class).orElseThrow())
             .projectId(runContext.render(this.projectId).as(String.class).orElseThrow())
-            .modelName(runContext.render(this.getModelName()).as(String.class).orElseThrow())
-            .build();
+            .modelName(runContext.render(this.getModelName()).as(String.class).orElseThrow());
+
+        var httpClient = proxiedHttpClient(runContext);
+        if (httpClient != null) {
+            builder.httpClient(httpClient);
+        }
+
+        return builder.build();
+    }
+
+    // The watsonx builder only accepts a JDK HttpClient, which cannot send Basic proxy credentials on an HTTPS CONNECT.
+    private HttpClient proxiedHttpClient(RunContext runContext) throws IllegalVariableEvaluationException {
+        var rProxy = renderProxy(runContext);
+        if (rProxy == null) {
+            return null;
+        }
+        if (rProxy.type() == Proxy.Type.SOCKS) {
+            throw new IllegalArgumentException("`proxy.type: SOCKS` is not supported by provider WatsonxAI. Use an HTTP proxy, or remove `proxy`.");
+        }
+
+        var builder = HttpClient.newBuilder().proxy(ProxySelector.of(new InetSocketAddress(rProxy.host(), rProxy.port())));
+        if (rProxy.hasCredentials()) {
+            var rBaseUrl = runContext.render(this.baseUrl).as(String.class).orElse(null);
+            if (rBaseUrl == null || !rBaseUrl.regionMatches(true, 0, "http://", 0, "http://".length())) {
+                throw new IllegalArgumentException(
+                    "Proxy authentication requires an `http://` endpoint for WatsonxAI: the JDK HTTP client used by watsonx.ai cannot authenticate to a proxy for HTTPS targets. " +
+                        "Use a proxy without credentials, or set `baseUrl` to an `http://` endpoint."
+                );
+            }
+            builder.authenticator(new Authenticator() {
+                @Override
+                protected PasswordAuthentication getPasswordAuthentication() {
+                    return getRequestorType() == RequestorType.PROXY
+                        ? new PasswordAuthentication(rProxy.username(), rProxy.password().toCharArray())
+                        : null;
+                }
+            });
+        }
+        return builder.build();
     }
 }

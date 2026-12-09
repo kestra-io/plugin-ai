@@ -91,6 +91,7 @@ public class LocalAI extends ModelProvider {
                     + "For JSON mode, use the OpenAI provider with baseUrl set to your LocalAI OpenAI-compatible endpoint."
             );
         }
+        rejectProxy(runContext, "LocalAI", "the underlying client cannot route requests through a proxy.");
         return LocalAiChatModel.builder()
             .modelName(runContext.render(this.getModelName()).as(String.class).orElseThrow())
             .baseUrl(runContext.render(this.baseUrl).as(String.class).orElseThrow()) // for local, it is required
@@ -110,6 +111,7 @@ public class LocalAI extends ModelProvider {
 
     @Override
     public EmbeddingModel embeddingModel(RunContext runContext) throws IllegalVariableEvaluationException {
+        rejectProxy(runContext, "LocalAI", "the underlying client cannot route requests through a proxy.");
         return LocalAiEmbeddingModel.builder()
             .modelName(runContext.render(this.getModelName()).as(String.class).orElseThrow())
             .baseUrl(runContext.render(this.baseUrl).as(String.class).orElseThrow()) // for local, it is required

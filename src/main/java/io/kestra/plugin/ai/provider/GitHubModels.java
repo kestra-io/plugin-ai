@@ -115,6 +115,11 @@ public class GitHubModels extends ModelProvider {
             .listeners(allListeners)
             .timeout(timeout);
 
+        var httpClientBuilder = buildHttpClientBuilder(runContext);
+        if (httpClientBuilder != null) {
+            builder.httpClientBuilder(httpClientBuilder);
+        }
+
         return builder.build();
     }
 
@@ -136,6 +141,11 @@ public class GitHubModels extends ModelProvider {
             .modelName(runContext.render(this.getModelName()).as(String.class).orElseThrow())
             .logRequests(logRequests)
             .logResponses(logResponses);
+
+        var httpClientBuilder = buildHttpClientBuilder(runContext);
+        if (httpClientBuilder != null) {
+            builder.httpClientBuilder(httpClientBuilder);
+        }
 
         return builder.build();
     }

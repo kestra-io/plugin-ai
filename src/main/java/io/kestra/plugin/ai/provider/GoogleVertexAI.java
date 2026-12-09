@@ -106,6 +106,8 @@ public class GoogleVertexAI extends ModelProvider implements GcpInterface {
     private static final String GLOBAL_HOST = "aiplatform.googleapis.com";
     // Non-Gemini embedding models cap a request at 20,000 tokens with texts truncated to 2,048: 9 always fit.
     static final int TEXT_EMBEDDING_MAX_SEGMENTS_PER_BATCH = 9;
+    // Same default as the langchain4j embedding model, which builds its own client otherwise.
+    private static final Duration EMBEDDING_DEFAULT_TIMEOUT = Duration.ofMinutes(20);
 
     @Schema(
         title = "Endpoint URL",
@@ -190,7 +192,7 @@ public class GoogleVertexAI extends ModelProvider implements GcpInterface {
         // google-genai sends back the thought signature of each function call on the following turns, whatever
         // returnThinking/sendThinking are set to; Gemini 3 rejects tool results without it (400 INVALID_ARGUMENT).
         // It also resolves the `global` location to `aiplatform.googleapis.com` itself.
-        return GoogleGenAiChatModel.builder()
+        var chatModelBuilder = GoogleGenAiChatModel.builder()
             .modelName(runContext.render(this.getModelName()).as(String.class).orElseThrow())
             .location(runContext.render(this.location).as(String.class).orElseThrow())
             .projectId(projectId(runContext, connection))
@@ -209,8 +211,21 @@ public class GoogleVertexAI extends ModelProvider implements GcpInterface {
             .returnThinking(runContext.render(configuration.getReturnThinking()).as(Boolean.class).orElse(false))
             .sendThinking(true)
             .maxOutputTokens(runContext.render(configuration.getMaxToken()).as(Integer.class).orElse(null))
-            .timeout(timeout)
-            .build();
+            .timeout(timeout);
+
+        var rProxy = renderProxy(runContext);
+        if (rProxy != null) {
+            chatModelBuilder.client(VertexAIProxyClient.create(
+                rProxy,
+                connection.credentials(),
+                projectId(runContext, connection),
+                runContext.render(this.location).as(String.class).orElseThrow(),
+                timeout,
+                null
+            ));
+        }
+
+        return chatModelBuilder.build();
     }
 
     @Override
@@ -220,6 +235,8 @@ public class GoogleVertexAI extends ModelProvider implements GcpInterface {
                 "The `serviceAccount` and `impersonatedServiceAccount` properties cannot be used for the Image Model, use Application Default Credentials instead."
             );
         }
+
+        rejectProxy(runContext, "GoogleVertexAI image models", "the Vertex AI image client cannot route requests through a proxy.");
 
         var renderedLocation = runContext.render(this.location).as(String.class).orElse(null);
 
@@ -237,14 +254,27 @@ public class GoogleVertexAI extends ModelProvider implements GcpInterface {
         var modelName = runContext.render(this.getModelName()).as(String.class).orElseThrow();
 
         // Not langchain4j-vertex-ai: it calls `countTokens` before embedding, which isn't served on `global`.
-        return GoogleGenAiEmbeddingModel.builder()
+        var embeddingModelBuilder = GoogleGenAiEmbeddingModel.builder()
             .modelName(modelName)
             .location(runContext.render(this.location).as(String.class).orElse(null))
             .projectId(projectId(runContext, connection))
             .googleCredentials(connection.credentials())
             .apiEndpoint(apiEndpoint(runContext.render(this.endpoint).as(String.class).orElse(null)))
-            .maxSegmentsPerBatch(isGeminiEmbedding(modelName) ? null : TEXT_EMBEDDING_MAX_SEGMENTS_PER_BATCH)
-            .build();
+            .maxSegmentsPerBatch(isGeminiEmbedding(modelName) ? null : TEXT_EMBEDDING_MAX_SEGMENTS_PER_BATCH);
+
+        var rProxy = renderProxy(runContext);
+        if (rProxy != null) {
+            embeddingModelBuilder.client(VertexAIProxyClient.create(
+                rProxy,
+                connection.credentials(),
+                projectId(runContext, connection),
+                runContext.render(this.location).as(String.class).orElse(null),
+                EMBEDDING_DEFAULT_TIMEOUT,
+                apiEndpoint(runContext.render(this.endpoint).as(String.class).orElse(null))
+            ));
+        }
+
+        return embeddingModelBuilder.build();
     }
 
     CredentialService.GcpConnection connection(RunContext runContext) throws IllegalVariableEvaluationException {

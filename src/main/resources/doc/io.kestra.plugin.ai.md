@@ -18,6 +18,12 @@ Most providers set `apiKey` (required for their respective service). `AzureOpenA
 
 Store secrets in [secrets](https://kestra.io/docs/concepts/secret) and set connection properties on each task.
 
+### Proxy
+
+Set `proxy` (`type: HTTP` or `SOCKS`, `address`, `port`, and optionally `username` and `password`) on a provider, or on the Chroma and Elasticsearch embedding stores, the Tavily and Firecrawl web searches, and `langdock.ListModels`, to route its requests through a proxy. `type` defaults to `DIRECT`, which means no proxy. Basic proxy authentication works for HTTP proxies, also for HTTPS targets. Store the password as a secret.
+
+A task fails instead of connecting directly when `proxy` is set on a client that cannot honor it: `LocalAI`, `ZhiPuAI`, `DashScope`, `AmazonBedrock`, the `GoogleVertexAI` image model, `Onnx`, Google Custom Search, and a `Fallback` itself (set `proxy` on each wrapped provider instead). `WatsonxAI` supports an authenticated proxy only with an `http://` `baseUrl`. The MCP clients have no `proxy` property.
+
 ### Ordered provider fallback
 
 Use `Fallback` to try chat providers in declaration order. It can advance to the next provider after connection failures, timeouts, or retriable provider errors such as HTTP 5xx and 429. Each nested provider receives the full configured timeout independently, so cumulative duration can approach N times that timeout, plus overhead, if multiple providers time out. This is not guaranteed because providers differ in how they apply timeouts. It does not fall back after authentication or invalid-request errors, guardrail violations, tool execution errors, or JSON/response-processing failures. The outer `Fallback` has no `modelName`; configure one on each nested provider. Fallback supports chat only; image and embedding operations are unsupported.

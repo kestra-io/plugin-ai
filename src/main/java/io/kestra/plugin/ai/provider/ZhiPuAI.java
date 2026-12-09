@@ -143,6 +143,7 @@ public class ZhiPuAI extends ModelProvider {
         var rProviderMaxToken = runContext.render(this.maxToken).as(Integer.class).orElse(512);
         var rMaxToken = runContext.render(configuration.getMaxToken()).as(Integer.class).orElse(rProviderMaxToken);
 
+        rejectProxy(runContext, "ZhiPuAI", "the underlying client cannot route requests through a proxy.");
         return ZhipuAiChatModel.builder()
             .baseUrl(runContext.render(baseUrl).as(String.class).orElse(BASE_URL))
             .apiKey(runContext.render(this.apiKey).as(String.class).orElseThrow())
@@ -160,6 +161,7 @@ public class ZhiPuAI extends ModelProvider {
 
     @Override
     public ImageModel imageModel(RunContext runContext) throws IllegalVariableEvaluationException {
+        rejectProxy(runContext, "ZhiPuAI", "the underlying client cannot route requests through a proxy.");
         return ZhipuAiImageModel.builder()
             .model(runContext.render(this.getModelName()).as(String.class).orElseThrow())
             .apiKey(runContext.render(this.apiKey).as(String.class).orElseThrow())
@@ -169,6 +171,7 @@ public class ZhiPuAI extends ModelProvider {
 
     @Override
     public EmbeddingModel embeddingModel(RunContext runContext) throws IllegalVariableEvaluationException {
+        rejectProxy(runContext, "ZhiPuAI", "the underlying client cannot route requests through a proxy.");
         return ZhipuAiEmbeddingModel.builder()
             .model(runContext.render(this.getModelName()).as(String.class).orElseThrow())
             .apiKey(runContext.render(this.apiKey).as(String.class).orElseThrow())

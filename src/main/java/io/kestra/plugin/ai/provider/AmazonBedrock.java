@@ -139,11 +139,7 @@ public class AmazonBedrock extends ModelProvider {
         var credentialsProvider = StaticCredentialsProvider.create(credentials);
 
         return BedrockChatModel.builder()
-            .client(
-                BedrockRuntimeClient.builder()
-                    .credentialsProvider(credentialsProvider)
-                    .build()
-            )
+            .client(runtimeClient(runContext, credentialsProvider))
             .modelId(runContext.render(this.getModelName()).as(String.class).orElseThrow())
             .defaultRequestParameters(
                 BedrockChatRequestParameters.builder()
@@ -172,16 +168,15 @@ public class AmazonBedrock extends ModelProvider {
     public EmbeddingModel embeddingModel(RunContext runContext) throws IllegalVariableEvaluationException {
         var modelType = runContext.render(this.modelType).as(AmazonBedrockEmbeddingModelType.class).orElseThrow();
         var modelName = runContext.render(this.getModelName()).as(String.class).orElseThrow();
-        var bedrockRuntimeClient = BedrockRuntimeClient.builder()
-            .credentialsProvider(
-                StaticCredentialsProvider.create(
-                    AwsBasicCredentials.create(
-                        runContext.render(this.accessKeyId).as(String.class).orElseThrow(),
-                        runContext.render(this.secretAccessKey).as(String.class).orElseThrow()
-                    )
+        var bedrockRuntimeClient = runtimeClient(
+            runContext,
+            StaticCredentialsProvider.create(
+                AwsBasicCredentials.create(
+                    runContext.render(this.accessKeyId).as(String.class).orElseThrow(),
+                    runContext.render(this.secretAccessKey).as(String.class).orElseThrow()
                 )
             )
-            .build();
+        );
 
         if (modelType == AmazonBedrockEmbeddingModelType.COHERE) {
             return BedrockCohereEmbeddingModel.builder()
@@ -196,6 +191,12 @@ public class AmazonBedrock extends ModelProvider {
         } else {
             throw new UnsupportedOperationException("Amazon Bedrock is currently not supported for embedding models.");
         }
+    }
+
+    private BedrockRuntimeClient runtimeClient(RunContext runContext, StaticCredentialsProvider credentialsProvider) throws IllegalVariableEvaluationException {
+        // apache5-client is only a runtime dependency here, so the SDK proxy configuration cannot be compiled against yet.
+        rejectProxy(runContext, "AmazonBedrock", "the AWS HTTP client cannot be configured with a proxy yet.");
+        return BedrockRuntimeClient.builder().credentialsProvider(credentialsProvider).build();
     }
 
     enum AmazonBedrockEmbeddingModelType {
