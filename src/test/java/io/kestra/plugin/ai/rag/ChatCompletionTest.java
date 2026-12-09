@@ -444,7 +444,7 @@ class ChatCompletionTest extends ContainerTest {
         matches = ".+")
     @Test
     void rag_givenSearchApiWebSearch() throws Exception {
-        RunContext runContext = runContextFactory.of(
+        var runContext = runContextFactory.of(
                 "namespace", Map.of(
                         "modelName", "tinydolphin",
                         "embeddingModelName", "chroma/all-minilm-l6-v2-f32",
@@ -465,7 +465,7 @@ class ChatCompletionTest extends ContainerTest {
                                 .build()))
                 .build();
 
-        IngestDocument.Output ingestOutput = ingest.run(runContext);
+        var ingestOutput = ingest.run(runContext);
         assertThat(ingestOutput.getIngestedDocuments()).isEqualTo(1);
 
         var rag = ChatCompletion.builder()

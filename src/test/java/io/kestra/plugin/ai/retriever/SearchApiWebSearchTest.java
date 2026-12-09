@@ -1,4 +1,3 @@
-
 package io.kestra.plugin.ai.retriever;
 
 import java.util.List;
@@ -31,8 +30,8 @@ class SearchApiWebSearchTest {
     void retriever_givenOnlyApiKey_usesDefaults() throws Exception {
         var runContext = runContextFactory.of(Map.of("apiKey", "demo"));
         var retriever = SearchApiWebSearch.builder()
-                .apiKey(Property.ofExpression("{{ apiKey }}"))
-                .build();
+            .apiKey(Property.ofExpression("{{ apiKey }}"))
+            .build();
 
         assertThat(retriever.getEngine()).isEqualTo(Property.ofValue(SearchApiEngine.GOOGLE));
         assertThat(runContext.render(retriever.getMaxResults()).as(Integer.class)).contains(3);
@@ -43,24 +42,24 @@ class SearchApiWebSearchTest {
     void retriever_givenGoogleNewsEngine_buildsRetriever() throws Exception {
         var runContext = runContextFactory.of(Map.of("apiKey", "demo"));
         var retriever = SearchApiWebSearch.builder()
-                .apiKey(Property.ofExpression("{{ apiKey }}"))
-                .engine(Property.ofValue(SearchApiEngine.GOOGLE_NEWS))
-                .build();
+            .apiKey(Property.ofExpression("{{ apiKey }}"))
+            .engine(Property.ofValue(SearchApiEngine.GOOGLE_NEWS))
+            .build();
 
         assertThat(retriever.contentRetriever(runContext)).isNotNull();
     }
 
     @Test
     void retriever_givenMaxResults_limitsReturnedContent() {
-        Query query = mock(Query.class);
-        Content first = mock(Content.class);
-        Content second = mock(Content.class);
-        Content third = mock(Content.class);
-        ContentRetriever delegate = mock(ContentRetriever.class);
+        var query = mock(Query.class);
+        var first = mock(Content.class);
+        var second = mock(Content.class);
+        var third = mock(Content.class);
+        var delegate = mock(ContentRetriever.class);
 
         when(delegate.retrieve(query)).thenReturn(List.of(first, second, third));
 
-        ContentRetriever retriever = SearchApiWebSearch.limitResults(delegate, 2);
+        var retriever = SearchApiWebSearch.limitResults(delegate, 2);
 
         assertThat(retriever.retrieve(query)).containsExactly(first, second);
     }
@@ -69,11 +68,10 @@ class SearchApiWebSearchTest {
     void retriever_givenSearchParameters_buildsRetriever() throws Exception {
         var runContext = runContextFactory.of(Map.of("apiKey", "demo"));
         var retriever = SearchApiWebSearch.builder()
-                .apiKey(Property.ofExpression("{{ apiKey }}"))
-                .parameters(Property.ofValue(Map.of("hl", "en", "gl", "us")))
-                .build();
+            .apiKey(Property.ofExpression("{{ apiKey }}"))
+            .parameters(Property.ofValue(Map.of("hl", "en", "gl", "us")))
+            .build();
 
         assertThat(retriever.contentRetriever(runContext)).isNotNull();
     }
-
 }
