@@ -1,5 +1,7 @@
 package io.kestra.plugin.ai.provider;
 
+import java.net.Proxy;
+import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -31,6 +33,8 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.experimental.SuperBuilder;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
+import software.amazon.awssdk.http.apache5.Apache5HttpClient;
+import software.amazon.awssdk.http.apache5.ProxyConfiguration;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.services.bedrockruntime.BedrockRuntimeClient;
 import io.kestra.core.models.annotations.PluginProperty;
@@ -194,9 +198,23 @@ public class AmazonBedrock extends ModelProvider {
     }
 
     private BedrockRuntimeClient runtimeClient(RunContext runContext, StaticCredentialsProvider credentialsProvider) throws IllegalVariableEvaluationException {
-        // apache5-client is only a runtime dependency here, so the SDK proxy configuration cannot be compiled against yet.
-        rejectProxy(runContext, "AmazonBedrock", "the AWS HTTP client cannot be configured with a proxy yet.");
-        return BedrockRuntimeClient.builder().credentialsProvider(credentialsProvider).build();
+        var builder = BedrockRuntimeClient.builder().credentialsProvider(credentialsProvider);
+
+        var rProxy = renderProxy(runContext);
+        if (rProxy != null) {
+            if (rProxy.type() == Proxy.Type.SOCKS) {
+                throw new IllegalArgumentException("`proxy.type: SOCKS` is not supported by provider AmazonBedrock: the AWS HTTP client only supports HTTP proxies. Use an HTTP proxy, or remove `proxy`.");
+            }
+
+            var proxyConfiguration = ProxyConfiguration.builder()
+                .endpoint(URI.create("http://" + rProxy.host() + ":" + rProxy.port()));
+            if (rProxy.hasCredentials()) {
+                proxyConfiguration.username(rProxy.username()).password(rProxy.password());
+            }
+            builder.httpClientBuilder(Apache5HttpClient.builder().proxyConfiguration(proxyConfiguration.build()));
+        }
+
+        return builder.build();
     }
 
     enum AmazonBedrockEmbeddingModelType {

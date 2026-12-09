@@ -20,9 +20,9 @@ Store secrets in [secrets](https://kestra.io/docs/concepts/secret) and set conne
 
 ### Proxy
 
-Set `proxy` (`type: HTTP` or `SOCKS`, `address`, `port`, and optionally `username` and `password`) on a provider, or on the Chroma and Elasticsearch embedding stores, the Tavily and Firecrawl web searches, and `langdock.ListModels`, to route its requests through a proxy. `type` defaults to `DIRECT`, which means no proxy. Basic proxy authentication works for HTTP proxies, also for HTTPS targets. Store the password as a secret.
+Set `proxy` (`type: HTTP` or `SOCKS`, `address`, `port`, and optionally `username` and `password`) on a provider, or on the Chroma and Elasticsearch embedding stores, the Tavily and Firecrawl web searches, and `langdock.ListModels`, to route its requests through a proxy. `type` defaults to `DIRECT`, which means no proxy. Basic proxy authentication works for HTTP proxies, also for HTTPS targets (`AmazonBedrock` supports HTTP proxies only). Store the password as a secret.
 
-A task fails instead of connecting directly when `proxy` is set on a client that cannot honor it: `LocalAI`, `ZhiPuAI`, `DashScope`, `AmazonBedrock`, the `GoogleVertexAI` image model, `Onnx`, Google Custom Search, and a `Fallback` itself (set `proxy` on each wrapped provider instead). `WatsonxAI` supports an authenticated proxy only with an `http://` `baseUrl`. The MCP clients have no `proxy` property.
+A task fails instead of connecting directly when `proxy` is set on a client that cannot honor it: `LocalAI`, `ZhiPuAI`, `DashScope`, the `GoogleVertexAI` image model, `Onnx`, Google Custom Search, and a `Fallback` itself (set `proxy` on each wrapped provider instead). `WatsonxAI` supports an authenticated proxy only with an `http://` `baseUrl`. The MCP clients have no `proxy` property.
 
 ### Ordered provider fallback
 

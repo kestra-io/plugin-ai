@@ -282,16 +282,45 @@ class ProviderProxyTest {
     }
 
     @Test
-    void amazonBedrock_shouldFailFastInsteadOfBypassingTheProxy() {
-        var provider = AmazonBedrock.builder()
+    void amazonBedrock_shouldBuildChatClientThroughAuthenticatedProxyWithoutNetworkCall() throws Exception {
+        var provider = bedrock(proxyConfiguration(PASSWORD));
+
+        // the AWS client resolves a region at build time; no network call is made
+        var previousRegion = System.getProperty("aws.region");
+        System.setProperty("aws.region", "us-east-1");
+        try {
+            assertThat(provider.chatModel(runContextFactory.of(Map.of()), ChatConfiguration.builder().build())).isNotNull();
+        } finally {
+            if (previousRegion == null) {
+                System.clearProperty("aws.region");
+            } else {
+                System.setProperty("aws.region", previousRegion);
+            }
+        }
+        assertThat(proxy.challenges()).isZero();
+    }
+
+    @Test
+    void amazonBedrock_shouldRejectSocksProxy() {
+        var socks = ProxyConfiguration.builder()
+            .type(Property.ofValue(Proxy.Type.SOCKS))
+            .address(Property.ofValue("127.0.0.1"))
+            .port(Property.ofValue(1080))
+            .build();
+
+        assertThatThrownBy(() -> bedrock(socks).chatModel(runContextFactory.of(Map.of()), ChatConfiguration.builder().build()))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("`proxy.type: SOCKS` is not supported by provider AmazonBedrock");
+    }
+
+    private AmazonBedrock bedrock(ProxyConfiguration proxyConfiguration) {
+        return AmazonBedrock.builder()
             .type(AmazonBedrock.class.getName())
             .accessKeyId(Property.ofValue("key"))
             .secretAccessKey(Property.ofValue("secret"))
             .modelName(Property.ofValue("test-model"))
-            .proxy(proxyConfiguration(PASSWORD))
+            .proxy(proxyConfiguration)
             .build();
-
-        assertProxyRejected(() -> provider.chatModel(runContextFactory.of(Map.of()), ChatConfiguration.builder().build()), "AmazonBedrock");
     }
 
     @Test
