@@ -21,6 +21,7 @@ import io.kestra.plugin.ai.provider.OpenAI;
 import jakarta.inject.Inject;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
+import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.endsWith;
@@ -41,7 +42,7 @@ public class ImageGenerationTest {
     @BeforeEach
     void setUp() {
         // Start WireMock server
-        wireMockServer = new WireMockServer();
+        wireMockServer = new WireMockServer(options().dynamicPort());
         wireMockServer.start();
         WireMock.configureFor("localhost", wireMockServer.port());
     }
@@ -124,6 +125,17 @@ public class ImageGenerationTest {
     void failsWhenProviderReturnsNoImage() {
         stubImage("""
             {"data": [{}]}
+            """);
+
+        assertThatThrownBy(() -> task().run(runContext()))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("no image URL or data");
+    }
+
+    @Test
+    void failsWhenProviderReturnsEmptyImageList() {
+        stubImage("""
+            {"data": []}
             """);
 
         assertThatThrownBy(() -> task().run(runContext()))

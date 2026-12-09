@@ -23,6 +23,7 @@ import io.kestra.plugin.ai.domain.TokenUsage;
 import dev.langchain4j.data.image.Image;
 import dev.langchain4j.model.image.ImageModel;
 import dev.langchain4j.model.output.FinishReason;
+import dev.langchain4j.model.output.Response;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
 import lombok.*;
@@ -111,6 +112,9 @@ public class ImageGeneration extends Task implements RunnableTask<ImageGeneratio
     @PluginProperty(group = "main")
     private ModelProvider provider;
 
+    private static final String NO_IMAGE_MESSAGE =
+        "The image provider returned no image URL or data; check that the endpoint returns an image URL or inline Base64 data";
+
     @Override
     public ImageGeneration.Output run(RunContext runContext) throws Exception {
         Logger logger = runContext.logger();
@@ -121,7 +125,7 @@ public class ImageGeneration extends Task implements RunnableTask<ImageGeneratio
         // Get the model
         ImageModel model = provider.imageModel(runContext);
 
-        var response = model.generate(renderedPrompt);
+        var response = generate(model, renderedPrompt);
         var image = response.content();
         var imageUri = resolveImageUri(runContext, image);
         logger.debug("Generated Image URL: {}", imageUri);
@@ -138,11 +142,18 @@ public class ImageGeneration extends Task implements RunnableTask<ImageGeneratio
             .build();
     }
 
+    private static Response<Image> generate(ImageModel model, String prompt) {
+        try {
+            return model.generate(prompt);
+        } catch (IndexOutOfBoundsException e) {
+            // LangChain4j reads the first item of the provider's image list without checking that it is not empty
+            throw new IllegalStateException(NO_IMAGE_MESSAGE, e);
+        }
+    }
+
     private URI resolveImageUri(RunContext runContext, Image image) throws Exception {
         if (image == null || (image.url() == null && image.base64Data() == null)) {
-            throw new IllegalStateException(
-                "The image provider returned no image URL or data; check that the endpoint returns an image URL or inline Base64 data"
-            );
+            throw new IllegalStateException(NO_IMAGE_MESSAGE);
         }
         if (image.url() != null) {
             return image.url();
