@@ -21,6 +21,7 @@ import io.kestra.plugin.ai.ContainerTest;
 import io.kestra.plugin.ai.MockOpenAI;
 import io.kestra.plugin.ai.VertexAITestEnv;
 import io.kestra.plugin.ai.domain.ChatConfiguration;
+import io.kestra.plugin.ai.domain.SearchApiEngine;
 import io.kestra.plugin.ai.embeddings.KestraKVStore;
 import io.kestra.plugin.ai.provider.Ollama;
 import io.kestra.plugin.ai.provider.OpenAI;
@@ -438,9 +439,9 @@ class ChatCompletionTest extends ContainerTest {
         assertThat(embeddings.closed).isTrue();
     }
 
-    @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(
-            named = "SEARCHAPI_API_KEY",
-            matches = ".+")
+    @EnabledIfEnvironmentVariable(
+        named = "SEARCHAPI_API_KEY",
+        matches = ".+")
     @Test
     void rag_givenSearchApiWebSearch() throws Exception {
         RunContext runContext = runContextFactory.of(
@@ -486,8 +487,7 @@ class ChatCompletionTest extends ContainerTest {
                         Property.ofValue(List.of(
                                 SearchApiWebSearch.builder()
                                         .apiKey(Property.ofExpression("{{ apikey }}"))
-                                        .engine(Property.ofValue(
-                                                io.kestra.plugin.ai.domain.SearchApiEngine.GOOGLE))
+                                        .engine(Property.ofValue(SearchApiEngine.GOOGLE))
                                         .build())))
                 .chatConfiguration(
                         ChatConfiguration.builder()
