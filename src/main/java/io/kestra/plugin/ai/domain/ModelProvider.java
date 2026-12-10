@@ -100,9 +100,11 @@ public abstract class ModelProvider extends AdditionalPlugin {
     @Schema(
         title = "Proxy configuration",
         description = """
-            HTTP or SOCKS proxy used to reach the provider, including its credential and token endpoints when the provider has any. \
-            Set `type` to `HTTP` or `SOCKS`: it defaults to `DIRECT`, which means no proxy. \
+            Proxy used to reach the provider. \
+            Set `type` to `HTTP` (or `SOCKS`, accepted only without credentials): it defaults to `DIRECT`, which means no proxy. \
             Basic proxy authentication is supported for HTTP proxies, also on HTTPS targets. \
+            AmazonBedrock, GoogleVertexAI, OciGenAI and WatsonxAI accept HTTP proxies only (SOCKS is rejected), and WatsonxAI additionally rejects proxy credentials. \
+            Token and credential calls use the proxy too (Azure, Vertex AI with a service account, user or impersonated credentials, watsonx.ai), except Vertex AI Compute Engine credentials, which call the metadata server directly; other Vertex AI credential types are rejected. \
             When `proxy` is set on a provider that cannot route its requests through a proxy, the task fails instead of connecting directly. \
             Not set by default, in which case requests go directly to the provider.""",
         example = ProxySettings.EXAMPLE

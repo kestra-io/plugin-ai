@@ -25,8 +25,8 @@ import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
 import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
 import org.apache.hc.client5.http.ssl.SSLConnectionSocketFactoryBuilder;
+import org.apache.hc.core5.http.ClassicHttpRequest;
 import org.apache.hc.core5.http.ClassicHttpResponse;
-import org.apache.hc.core5.http.Header;
 import org.apache.hc.core5.http.HttpHost;
 import org.apache.hc.core5.http.StreamClosedException;
 import org.apache.hc.core5.http.io.SocketConfig;
@@ -189,7 +189,7 @@ public class ApacheHttpClient implements HttpClient, AutoCloseable {
         return duration == null || duration.isZero() ? Timeout.DISABLED : Timeout.ofMilliseconds(duration.toMillis());
     }
 
-    private static org.apache.hc.core5.http.ClassicHttpRequest toApacheRequest(HttpRequest request) {
+    private static ClassicHttpRequest toApacheRequest(HttpRequest request) {
         if (!request.formDataFields().isEmpty() || !request.formDataFiles().isEmpty()) {
             throw new UnsupportedOperationException("Multipart form data requests are not supported when a `proxy` is configured.");
         }
@@ -204,7 +204,7 @@ public class ApacheHttpClient implements HttpClient, AutoCloseable {
 
     private static SuccessfulHttpResponse toResponse(ClassicHttpResponse response, byte[] body) {
         var headers = new LinkedHashMap<String, List<String>>();
-        for (Header header : response.getHeaders()) {
+        for (var header : response.getHeaders()) {
             headers.computeIfAbsent(header.getName(), name -> new ArrayList<>()).add(header.getValue());
         }
         return SuccessfulHttpResponse.builder()

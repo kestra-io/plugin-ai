@@ -20,9 +20,13 @@ Store secrets in [secrets](https://kestra.io/docs/concepts/secret) and set conne
 
 ### Proxy
 
-Set `proxy` (`type: HTTP` or `SOCKS`, `address`, `port`, and optionally `username` and `password`) on a provider, or on the Chroma and Elasticsearch embedding stores, the Tavily and Firecrawl web searches, and `langdock.ListModels`, to route its requests through a proxy. `type` defaults to `DIRECT`, which means no proxy. Basic proxy authentication works for HTTP proxies, also for HTTPS targets (`AmazonBedrock` supports HTTP proxies only). Store the password as a secret.
+Set `proxy` (`type`, `address`, `port`, and optionally `username` and `password`) on a provider, or on the Chroma and Elasticsearch embedding stores, the Tavily and Firecrawl web searches, and `langdock.ListModels`, to route its requests through a proxy. `type` defaults to `DIRECT`, which means no proxy: set it to `HTTP`. Basic proxy authentication works for HTTP proxies, also for HTTPS targets. Store the password as a secret.
 
-A task fails instead of connecting directly when `proxy` is set on a client that cannot honor it: `LocalAI`, `ZhiPuAI`, `DashScope`, the `GoogleVertexAI` image model, `Onnx`, Google Custom Search, and a `Fallback` itself (set `proxy` on each wrapped provider instead). `WatsonxAI` supports an authenticated proxy only with an `http://` `baseUrl`. The MCP clients have no `proxy` property.
+`SOCKS` is accepted only without credentials, and not at all by `AmazonBedrock`, `GoogleVertexAI`, `OciGenAI`, `WatsonxAI` and the Elasticsearch store, which take HTTP proxies only. `WatsonxAI` also rejects `username` and `password`: use an HTTP proxy without credentials.
+
+Token and credential calls use the proxy too (Azure, watsonx.ai, and Vertex AI with a service account, user or impersonated credentials). Vertex AI Compute Engine credentials call the metadata server directly, and any other Vertex AI credential type fails the task when `proxy` is set.
+
+A task fails instead of connecting directly when `proxy` is set on a client that cannot honor it: `LocalAI`, `ZhiPuAI`, `DashScope`, the `GoogleVertexAI` image model, `Onnx`, and a `Fallback` itself (set `proxy` on each wrapped provider instead). Google Custom Search and the MCP clients have no `proxy` property, so setting one fails flow validation.
 
 ### Ordered provider fallback
 

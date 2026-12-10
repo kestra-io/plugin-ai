@@ -5,12 +5,10 @@ import java.util.Map;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 
 import io.kestra.core.exceptions.IllegalVariableEvaluationException;
-import io.kestra.core.http.client.configurations.ProxyConfiguration;
 import io.kestra.core.models.annotations.Example;
 import io.kestra.core.models.annotations.Plugin;
 import io.kestra.core.models.property.Property;
 import io.kestra.core.runners.RunContext;
-import io.kestra.plugin.ai.http.ProxySettings;
 import io.kestra.plugin.ai.domain.ToolProvider;
 
 import dev.langchain4j.agent.tool.ToolSpecification;
@@ -88,16 +86,8 @@ public class GoogleCustomWebSearch extends ToolProvider {
     @PluginProperty(secret = true, group = "main")
     private Property<String> apiKey;
 
-    @Schema(
-        title = "Proxy configuration",
-        description = "Not supported: Google Custom Search cannot route requests through a proxy, so setting `proxy` fails the task instead of connecting directly. Remove it to connect directly."
-    )
-    @PluginProperty(group = "connection")
-    private ProxyConfiguration proxy;
-
     @Override
     public Map<ToolSpecification, ToolExecutor> tool(RunContext runContext, Map<String, Object> additionalVariables) throws IllegalVariableEvaluationException {
-        ProxySettings.rejectUnsupported(runContext, proxy, "GoogleCustomWebSearch", "the Google Custom Search client cannot route requests through a proxy.");
         final WebSearchEngine searchEngine = GoogleCustomWebSearchEngine.builder()
             .apiKey(runContext.render(this.apiKey).as(String.class, additionalVariables).orElseThrow())
             .csi(runContext.render(this.csi).as(String.class, additionalVariables).orElseThrow())

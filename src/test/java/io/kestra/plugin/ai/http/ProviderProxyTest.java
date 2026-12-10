@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
+import org.apache.http.auth.AuthScope;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -30,10 +31,11 @@ import io.kestra.plugin.ai.provider.DashScope;
 import io.kestra.plugin.ai.provider.GoogleVertexAI;
 import io.kestra.plugin.ai.provider.Langdock;
 import io.kestra.plugin.ai.provider.LocalAI;
+import io.kestra.plugin.ai.embeddings.Elasticsearch;
 import io.kestra.plugin.ai.provider.OpenAI;
+import io.kestra.plugin.ai.provider.WatsonxAI;
 import io.kestra.plugin.ai.provider.Onnx;
 import io.kestra.plugin.ai.provider.ZhiPuAI;
-import io.kestra.plugin.ai.retriever.GoogleCustomWebSearch;
 
 import jakarta.inject.Inject;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
@@ -282,22 +284,121 @@ class ProviderProxyTest {
     }
 
     @Test
-    void amazonBedrock_shouldBuildChatClientThroughAuthenticatedProxyWithoutNetworkCall() throws Exception {
-        var provider = bedrock(proxyConfiguration(PASSWORD));
+    void amazonBedrock_shouldSendItsRequestsThroughAuthenticatedProxy() throws Exception {
+        try (var refusingProxy = new AuthenticatingProxy(USERNAME, PASSWORD, true)) {
+            var provider = bedrock(proxyConfiguration(PASSWORD, refusingProxy.port()));
 
-        // the AWS client resolves a region at build time; no network call is made
-        var previousRegion = System.getProperty("aws.region");
-        System.setProperty("aws.region", "us-east-1");
-        try {
-            assertThat(provider.chatModel(runContextFactory.of(Map.of()), ChatConfiguration.builder().build())).isNotNull();
-        } finally {
-            if (previousRegion == null) {
-                System.clearProperty("aws.region");
-            } else {
-                System.setProperty("aws.region", previousRegion);
+            // the AWS client resolves a region at build time
+            var previousRegion = System.getProperty("aws.region");
+            System.setProperty("aws.region", "us-east-1");
+            try {
+                var model = provider.chatModel(runContextFactory.of(Map.of()), ChatConfiguration.builder().build());
+                assertThatThrownBy(() -> model.chat("Hello")).isNotNull();
+            } finally {
+                if (previousRegion == null) {
+                    System.clearProperty("aws.region");
+                } else {
+                    System.setProperty("aws.region", previousRegion);
+                }
             }
+
+            assertThat(refusingProxy.challenges()).isPositive();
+            assertThat(refusingProxy.authenticatedRequests()).contains("CONNECT bedrock-runtime.us-east-1.amazonaws.com:443");
         }
-        assertThat(proxy.challenges()).isZero();
+    }
+
+    @Test
+    void watsonx_shouldSendTheIamTokenCallThroughTheProxy() throws Exception {
+        try (var refusingProxy = new AuthenticatingProxy(null, null, true)) {
+            var provider = WatsonxAI.builder()
+                .type(WatsonxAI.class.getName())
+                .apiKey(Property.ofValue("test-api-key"))
+                .projectId(Property.ofValue("project"))
+                .modelName(Property.ofValue("ibm/granite-3-3-8b-instruct"))
+                .baseUrl(Property.ofValue("https://us-south.ml.cloud.ibm.com"))
+                .proxy(unauthenticatedProxy(refusingProxy.port()))
+                .build();
+
+            var model = provider.chatModel(runContextFactory.of(Map.of()), ChatConfiguration.builder().build());
+            assertThatThrownBy(() -> model.chat("Hello")).isNotNull();
+
+            assertThat(refusingProxy.authenticatedRequests()).contains("CONNECT iam.cloud.ibm.com:443");
+        }
+    }
+
+    @Test
+    void watsonx_shouldRejectProxyCredentialsAndSocks() {
+        var withCredentials = WatsonxAI.builder()
+            .type(WatsonxAI.class.getName())
+            .apiKey(Property.ofValue("test-api-key"))
+            .projectId(Property.ofValue("project"))
+            .modelName(Property.ofValue("ibm/granite-3-3-8b-instruct"))
+            .baseUrl(Property.ofValue("https://us-south.ml.cloud.ibm.com"))
+            .proxy(proxyConfiguration(PASSWORD))
+            .build();
+        var socks = WatsonxAI.builder()
+            .type(WatsonxAI.class.getName())
+            .apiKey(Property.ofValue("test-api-key"))
+            .projectId(Property.ofValue("project"))
+            .modelName(Property.ofValue("ibm/granite-3-3-8b-instruct"))
+            .baseUrl(Property.ofValue("https://us-south.ml.cloud.ibm.com"))
+            .proxy(ProxyConfiguration.builder().type(Property.ofValue(Proxy.Type.SOCKS)).address(Property.ofValue("127.0.0.1")).port(Property.ofValue(1080)).build())
+            .build();
+
+        assertThatThrownBy(() -> withCredentials.chatModel(runContextFactory.of(Map.of()), ChatConfiguration.builder().build()))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("Proxy authentication")
+            .hasMessageContaining("not supported by provider WatsonxAI")
+            .hasMessageNotContaining(PASSWORD);
+        assertThatThrownBy(() -> socks.chatModel(runContextFactory.of(Map.of()), ChatConfiguration.builder().build()))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("SOCKS");
+    }
+
+    @Test
+    void elasticsearch_shouldNotHandClusterCredentialsToTheProxy() throws Exception {
+        var runContext = runContextFactory.of(Map.of());
+        var connection = elasticsearchConnection(proxyConfiguration(PASSWORD));
+        var proxySettings = ProxySettings.render(runContext, connection.getProxy());
+
+        var credentials = connection.credentialsProvider(runContext, proxySettings);
+
+        assertThat(credentials.getCredentials(new AuthScope("127.0.0.1", proxy.port())).getUserPrincipal().getName()).isEqualTo(USERNAME);
+        assertThat(credentials.getCredentials(new AuthScope("es.example.com", 9200)).getUserPrincipal().getName()).isEqualTo("elastic");
+        assertThat(credentials.getCredentials(new AuthScope("unrelated.example.com", 8080))).isNull();
+
+        var unauthenticatedProxy = connection.credentialsProvider(runContext, ProxySettings.render(runContext, unauthenticatedProxy(proxy.port())));
+        assertThat(unauthenticatedProxy.getCredentials(new AuthScope("127.0.0.1", proxy.port()))).isNull();
+        assertThat(unauthenticatedProxy.getCredentials(new AuthScope("es.example.com", 9200))).isNotNull();
+    }
+
+    @Test
+    void elasticsearch_shouldKeepAnyScopeWithoutProxy() throws Exception {
+        var runContext = runContextFactory.of(Map.of());
+        var connection = elasticsearchConnection(null);
+
+        var credentials = connection.credentialsProvider(runContext, null);
+
+        assertThat(credentials.getCredentials(new AuthScope("anywhere.example.com", 1234))).isNotNull();
+    }
+
+    private Elasticsearch.ElasticsearchConnection elasticsearchConnection(ProxyConfiguration proxyConfiguration) {
+        return Elasticsearch.ElasticsearchConnection.builder()
+            .hosts(List.of("https://es.example.com:9200"))
+            .basicAuth(Elasticsearch.ElasticsearchConnection.BasicAuth.builder()
+                .username(Property.ofValue("elastic"))
+                .password(Property.ofValue("es-secret"))
+                .build())
+            .proxy(proxyConfiguration)
+            .build();
+    }
+
+    private ProxyConfiguration unauthenticatedProxy(int port) {
+        return ProxyConfiguration.builder()
+            .type(Property.ofValue(Proxy.Type.HTTP))
+            .address(Property.ofValue("127.0.0.1"))
+            .port(Property.ofValue(port))
+            .build();
     }
 
     @Test
@@ -336,23 +437,6 @@ class ProviderProxyTest {
         assertProxyRejected(() -> provider.embeddingModel(runContextFactory.of(Map.of())), "Onnx");
     }
 
-    @Test
-    void googleCustomWebSearch_shouldFailFastInsteadOfBypassingTheProxy() {
-        var retriever = GoogleCustomWebSearch.builder()
-            .csi(Property.ofValue("csi"))
-            .apiKey(Property.ofValue("key"))
-            .proxy(proxyConfiguration(PASSWORD))
-            .build();
-        var tool = io.kestra.plugin.ai.tool.GoogleCustomWebSearch.builder()
-            .csi(Property.ofValue("csi"))
-            .apiKey(Property.ofValue("key"))
-            .proxy(proxyConfiguration(PASSWORD))
-            .build();
-
-        assertProxyRejected(() -> retriever.contentRetriever(runContextFactory.of(Map.of())), "GoogleCustomWebSearch");
-        assertProxyRejected(() -> tool.tool(runContextFactory.of(Map.of()), Map.of()), "GoogleCustomWebSearch");
-    }
-
     private void assertProxyRejected(ThrowingCallable callable, String client) {
         assertThatThrownBy(callable)
             .isInstanceOf(IllegalArgumentException.class)
@@ -367,10 +451,14 @@ class ProviderProxyTest {
     }
 
     private ProxyConfiguration proxyConfiguration(String password) {
+        return proxyConfiguration(password, proxy.port());
+    }
+
+    private ProxyConfiguration proxyConfiguration(String password, int port) {
         return ProxyConfiguration.builder()
             .type(Property.ofValue(Proxy.Type.HTTP))
             .address(Property.ofValue("127.0.0.1"))
-            .port(Property.ofValue(proxy.port()))
+            .port(Property.ofValue(port))
             .username(Property.ofValue(USERNAME))
             .password(Property.ofValue(password))
             .build();

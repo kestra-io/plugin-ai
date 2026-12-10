@@ -1,13 +1,12 @@
 package io.kestra.plugin.ai.provider;
 
-import java.net.Authenticator;
 import java.net.InetSocketAddress;
-import java.net.PasswordAuthentication;
 import java.net.Proxy;
 import java.net.ProxySelector;
 import java.net.http.HttpClient;
 
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import com.ibm.watsonx.ai.core.auth.ibmcloud.IBMCloudAuthenticator;
 
 import io.kestra.core.exceptions.IllegalVariableEvaluationException;
 import io.kestra.core.models.annotations.Example;
@@ -93,7 +92,6 @@ public class WatsonxAI extends ModelProvider {
     public ChatModel chatModel(RunContext runContext, ChatConfiguration configuration) throws IllegalVariableEvaluationException {
         var builder = WatsonxChatModel.builder()
             .baseUrl(runContext.render(this.baseUrl).as(String.class).orElse(null))
-            .apiKey(runContext.render(this.apiKey).as(String.class).orElseThrow())
             .projectId(runContext.render(this.projectId).as(String.class).orElseThrow())
             .modelName(runContext.render(this.getModelName()).as(String.class).orElse("ibm/granite-3-3-8b-instruct"))
             .temperature(runContext.render(configuration.getTemperature()).as(Double.class).orElse(0.7))
@@ -106,7 +104,9 @@ public class WatsonxAI extends ModelProvider {
 
         var httpClient = proxiedHttpClient(runContext);
         if (httpClient != null) {
-            builder.httpClient(httpClient);
+            builder.httpClient(httpClient).authenticator(authenticator(runContext, httpClient));
+        } else {
+            builder.apiKey(runContext.render(this.apiKey).as(String.class).orElseThrow());
         }
 
         return builder.build();
@@ -121,19 +121,29 @@ public class WatsonxAI extends ModelProvider {
     public EmbeddingModel embeddingModel(RunContext runContext) throws IllegalVariableEvaluationException {
         var builder = WatsonxEmbeddingModel.builder()
             .baseUrl(runContext.render(this.baseUrl).as(String.class).orElse(null))
-            .apiKey(runContext.render(this.apiKey).as(String.class).orElseThrow())
             .projectId(runContext.render(this.projectId).as(String.class).orElseThrow())
             .modelName(runContext.render(this.getModelName()).as(String.class).orElseThrow());
 
         var httpClient = proxiedHttpClient(runContext);
         if (httpClient != null) {
-            builder.httpClient(httpClient);
+            builder.httpClient(httpClient).authenticator(authenticator(runContext, httpClient));
+        } else {
+            builder.apiKey(runContext.render(this.apiKey).as(String.class).orElseThrow());
         }
 
         return builder.build();
     }
 
-    // The watsonx builder only accepts a JDK HttpClient, which cannot send Basic proxy credentials on an HTTPS CONNECT.
+    // `apiKey(..)` builds the IAM authenticator immediately, before `httpClient(..)` is applied: the token call would bypass the proxy.
+    IBMCloudAuthenticator authenticator(RunContext runContext, HttpClient httpClient) throws IllegalVariableEvaluationException {
+        return IBMCloudAuthenticator.builder()
+            .apiKey(runContext.render(this.apiKey).as(String.class).orElseThrow())
+            .httpClient(httpClient)
+            .build();
+    }
+
+    // The watsonx builder only accepts a JDK HttpClient, which cannot send Basic proxy credentials on an HTTPS CONNECT,
+    // and both the API and the IAM token endpoint are HTTPS.
     private HttpClient proxiedHttpClient(RunContext runContext) throws IllegalVariableEvaluationException {
         var rProxy = renderProxy(runContext);
         if (rProxy == null) {
@@ -142,25 +152,13 @@ public class WatsonxAI extends ModelProvider {
         if (rProxy.type() == Proxy.Type.SOCKS) {
             throw new IllegalArgumentException("`proxy.type: SOCKS` is not supported by provider WatsonxAI. Use an HTTP proxy, or remove `proxy`.");
         }
-
-        var builder = HttpClient.newBuilder().proxy(ProxySelector.of(new InetSocketAddress(rProxy.host(), rProxy.port())));
         if (rProxy.hasCredentials()) {
-            var rBaseUrl = runContext.render(this.baseUrl).as(String.class).orElse(null);
-            if (rBaseUrl == null || !rBaseUrl.regionMatches(true, 0, "http://", 0, "http://".length())) {
-                throw new IllegalArgumentException(
-                    "Proxy authentication requires an `http://` endpoint for WatsonxAI: the JDK HTTP client used by watsonx.ai cannot authenticate to a proxy for HTTPS targets. " +
-                        "Use a proxy without credentials, or set `baseUrl` to an `http://` endpoint."
-                );
-            }
-            builder.authenticator(new Authenticator() {
-                @Override
-                protected PasswordAuthentication getPasswordAuthentication() {
-                    return getRequestorType() == RequestorType.PROXY
-                        ? new PasswordAuthentication(rProxy.username(), rProxy.password().toCharArray())
-                        : null;
-                }
-            });
+            throw new IllegalArgumentException(
+                "Proxy authentication (`proxy.username` and `proxy.password`) is not supported by provider WatsonxAI: the JDK HTTP client used by watsonx.ai cannot authenticate to a proxy for HTTPS targets. " +
+                    "Use a proxy without credentials, or remove `proxy`."
+            );
         }
-        return builder.build();
+
+        return HttpClient.newBuilder().proxy(ProxySelector.of(new InetSocketAddress(rProxy.host(), rProxy.port()))).build();
     }
 }

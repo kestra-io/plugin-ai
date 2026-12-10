@@ -23,12 +23,22 @@ import java.util.concurrent.atomic.AtomicInteger;
 final class AuthenticatingProxy implements Closeable {
     private final ServerSocket server;
     private final String expectedAuthorization;
+    private final boolean refuseTunnels;
     private final AtomicInteger challenges = new AtomicInteger();
     private final List<String> authenticatedRequests = new CopyOnWriteArrayList<>();
 
     AuthenticatingProxy(String username, String password) throws IOException {
+        this(username, password, false);
+    }
+
+    /**
+     * With {@code refuseTunnels}, a CONNECT is recorded then answered 502 so no real host is contacted;
+     * null credentials make the proxy accept every request without a challenge.
+     */
+    AuthenticatingProxy(String username, String password, boolean refuseTunnels) throws IOException {
         this.server = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
-        this.expectedAuthorization = "Basic " + Base64.getEncoder().encodeToString((username + ":" + password).getBytes(StandardCharsets.UTF_8));
+        this.refuseTunnels = refuseTunnels;
+        this.expectedAuthorization = username == null ? null : "Basic " + Base64.getEncoder().encodeToString((username + ":" + password).getBytes(StandardCharsets.UTF_8));
         Thread.ofVirtual().name("test-proxy-accept").start(this::acceptLoop);
     }
 
@@ -83,7 +93,7 @@ final class AuthenticatingProxy implements Closeable {
                 }
                 var body = in.readNBytes(contentLength);
 
-                if (!expectedAuthorization.equals(authorization)) {
+                if (expectedAuthorization != null && !expectedAuthorization.equals(authorization)) {
                     challenges.incrementAndGet();
                     out.write("HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"test\"\r\nContent-Length: 0\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
                     out.flush();
@@ -91,7 +101,10 @@ final class AuthenticatingProxy implements Closeable {
                 }
 
                 authenticatedRequests.add(requestLine[0] + " " + requestLine[1]);
-                if ("CONNECT".equals(requestLine[0])) {
+                if ("CONNECT".equals(requestLine[0]) && refuseTunnels) {
+                    out.write("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+                    out.flush();
+                } else if ("CONNECT".equals(requestLine[0])) {
                     tunnel(client, requestLine[1]);
                 } else {
                     forward(out, requestLine, lines, body);

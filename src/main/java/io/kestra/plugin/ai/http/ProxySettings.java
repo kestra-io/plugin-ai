@@ -14,9 +14,15 @@ import org.apache.commons.lang3.StringUtils;
  */
 public record ProxySettings(Proxy.Type type, String host, int port, String username, String password) {
     public static final String DESCRIPTION = """
-        HTTP or SOCKS proxy used to reach the service. \
-        Set `type` to `HTTP` or `SOCKS`: it defaults to `DIRECT`, which means no proxy. \
+        Proxy used to reach the service. \
+        Set `type` to `HTTP` (or `SOCKS`, accepted only without credentials): it defaults to `DIRECT`, which means no proxy. \
         Basic proxy authentication is supported for HTTP proxies, also on HTTPS targets: set `username` and `password` together, with the password stored as a Kestra secret. \
+        Not set by default, in which case requests go directly to the service.""";
+
+    public static final String DESCRIPTION_HTTP_ONLY = """
+        HTTP proxy used to reach the service; `SOCKS` is not supported. \
+        Set `type` to `HTTP`: it defaults to `DIRECT`, which means no proxy. \
+        Basic proxy authentication is supported: set `username` and `password` together, with the password stored as a Kestra secret. \
         Not set by default, in which case requests go directly to the service.""";
 
     public static final String EXAMPLE = """

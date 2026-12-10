@@ -202,7 +202,7 @@ public class Elasticsearch extends EmbeddingStoreProvider {
 
         @Schema(
             title = "Proxy configuration",
-            description = ProxySettings.DESCRIPTION,
+            description = ProxySettings.DESCRIPTION_HTTP_ONLY,
             example = ProxySettings.EXAMPLE
         )
         @PluginProperty(group = "connection")
@@ -258,7 +258,7 @@ public class Elasticsearch extends EmbeddingStoreProvider {
 
         @SneakyThrows
         private HttpAsyncClientBuilder httpAsyncClientBuilder(RunContext runContext) {
-            HttpAsyncClientBuilder builder = HttpAsyncClientBuilder.create();
+            var builder = HttpAsyncClientBuilder.create();
 
             builder.setUserAgent("Kestra/" + runContext.version());
 
@@ -267,28 +267,12 @@ public class Elasticsearch extends EmbeddingStoreProvider {
                 throw new IllegalArgumentException("`proxy.type: SOCKS` is not supported by the Elasticsearch store. Use an HTTP proxy, or remove `proxy`.");
             }
 
-            // A single provider carries both: the proxy scope is more specific than ANY, so it wins for the proxy's challenge.
-            final CredentialsProvider credentialsProvider = new BasicCredentialsProvider();
-            if (basicAuth != null) {
-                credentialsProvider.setCredentials(
-                    AuthScope.ANY,
-                    new UsernamePasswordCredentials(
-                        runContext.render(this.basicAuth.username).as(String.class).orElseThrow(),
-                        runContext.render(this.basicAuth.password).as(String.class).orElseThrow()
-                    )
-                );
+            var credentialsProvider = credentialsProvider(runContext, rProxy);
+            if (credentialsProvider != null) {
                 builder.setDefaultCredentialsProvider(credentialsProvider);
             }
-
             if (rProxy != null) {
                 builder.setProxy(new HttpHost(rProxy.host(), rProxy.port()));
-                if (rProxy.hasCredentials()) {
-                    credentialsProvider.setCredentials(
-                        new AuthScope(rProxy.host(), rProxy.port()),
-                        new UsernamePasswordCredentials(rProxy.username(), rProxy.password())
-                    );
-                    builder.setDefaultCredentialsProvider(credentialsProvider);
-                }
             }
 
             if (runContext.render(this.trustAllSsl).as(Boolean.class).orElse(false)) {
@@ -334,6 +318,36 @@ public class Elasticsearch extends EmbeddingStoreProvider {
                 request.removeHeaders(headerName);
                 request.addHeader(headerName, header.getValue().replaceFirst("compatible-with=\\d+", "compatible-with=" + version));
             }
+        }
+
+        // With a proxy, the cluster credentials are scoped to the cluster hosts so a proxy challenge never receives them.
+        public CredentialsProvider credentialsProvider(RunContext runContext, ProxySettings rProxy) throws IllegalVariableEvaluationException {
+            var hasProxyCredentials = rProxy != null && rProxy.hasCredentials();
+            if (basicAuth == null && !hasProxyCredentials) {
+                return null;
+            }
+
+            var credentialsProvider = new BasicCredentialsProvider();
+            if (basicAuth != null) {
+                var credentials = new UsernamePasswordCredentials(
+                    runContext.render(this.basicAuth.username).as(String.class).orElseThrow(),
+                    runContext.render(this.basicAuth.password).as(String.class).orElseThrow()
+                );
+                if (rProxy == null) {
+                    credentialsProvider.setCredentials(AuthScope.ANY, credentials);
+                } else {
+                    for (var host : httpHosts(runContext)) {
+                        credentialsProvider.setCredentials(new AuthScope(host.getHostName(), host.getPort()), credentials);
+                    }
+                }
+            }
+            if (hasProxyCredentials) {
+                credentialsProvider.setCredentials(
+                    new AuthScope(rProxy.host(), rProxy.port()),
+                    new UsernamePasswordCredentials(rProxy.username(), rProxy.password())
+                );
+            }
+            return credentialsProvider;
         }
 
         private HttpHost[] httpHosts(RunContext runContext) throws IllegalVariableEvaluationException {
