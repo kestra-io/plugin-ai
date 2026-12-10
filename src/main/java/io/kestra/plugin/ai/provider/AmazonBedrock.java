@@ -1,5 +1,7 @@
 package io.kestra.plugin.ai.provider;
 
+import java.net.Proxy;
+import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -31,6 +33,8 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.experimental.SuperBuilder;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
+import software.amazon.awssdk.http.apache5.Apache5HttpClient;
+import software.amazon.awssdk.http.apache5.ProxyConfiguration;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.services.bedrockruntime.BedrockRuntimeClient;
 import io.kestra.core.models.annotations.PluginProperty;
@@ -139,12 +143,7 @@ public class AmazonBedrock extends ModelProvider {
         var credentialsProvider = StaticCredentialsProvider.create(credentials);
 
         return BedrockChatModel.builder()
-            .client(
-                BedrockRuntimeClient.builder()
-                    .credentialsProvider(credentialsProvider)
-                    .overrideConfiguration(config -> config.apiCallTimeout(timeout))
-                    .build()
-            )
+            .client(runtimeClient(runContext, credentialsProvider, timeout))
             .modelId(runContext.render(this.getModelName()).as(String.class).orElseThrow())
             .defaultRequestParameters(
                 BedrockChatRequestParameters.builder()
@@ -174,16 +173,15 @@ public class AmazonBedrock extends ModelProvider {
     public EmbeddingModel embeddingModel(RunContext runContext) throws IllegalVariableEvaluationException {
         var modelType = runContext.render(this.modelType).as(AmazonBedrockEmbeddingModelType.class).orElseThrow();
         var modelName = runContext.render(this.getModelName()).as(String.class).orElseThrow();
-        var bedrockRuntimeClient = BedrockRuntimeClient.builder()
-            .credentialsProvider(
-                StaticCredentialsProvider.create(
-                    AwsBasicCredentials.create(
-                        runContext.render(this.accessKeyId).as(String.class).orElseThrow(),
-                        runContext.render(this.secretAccessKey).as(String.class).orElseThrow()
-                    )
+        var bedrockRuntimeClient = runtimeClient(
+            runContext,
+            StaticCredentialsProvider.create(
+                AwsBasicCredentials.create(
+                    runContext.render(this.accessKeyId).as(String.class).orElseThrow(),
+                    runContext.render(this.secretAccessKey).as(String.class).orElseThrow()
                 )
             )
-            .build();
+        );
 
         if (modelType == AmazonBedrockEmbeddingModelType.COHERE) {
             return BedrockCohereEmbeddingModel.builder()
@@ -198,6 +196,35 @@ public class AmazonBedrock extends ModelProvider {
         } else {
             throw new UnsupportedOperationException("Amazon Bedrock is currently not supported for embedding models.");
         }
+    }
+
+    private BedrockRuntimeClient runtimeClient(RunContext runContext, StaticCredentialsProvider credentialsProvider) throws IllegalVariableEvaluationException {
+        return runtimeClient(runContext, credentialsProvider, null);
+    }
+
+    // Chat passes the task timeout so the injected AWS client aborts the Converse call.
+    // Embeddings call the overload above and keep the client default.
+    private BedrockRuntimeClient runtimeClient(RunContext runContext, StaticCredentialsProvider credentialsProvider, Duration timeout) throws IllegalVariableEvaluationException {
+        var builder = BedrockRuntimeClient.builder().credentialsProvider(credentialsProvider);
+        if (timeout != null) {
+            builder.overrideConfiguration(config -> config.apiCallTimeout(timeout));
+        }
+
+        var rProxy = renderProxy(runContext);
+        if (rProxy != null) {
+            if (rProxy.type() == Proxy.Type.SOCKS) {
+                throw new IllegalArgumentException("`proxy.type: SOCKS` is not supported by provider AmazonBedrock: the AWS HTTP client only supports HTTP proxies. Use an HTTP proxy, or remove `proxy`.");
+            }
+
+            var proxyConfiguration = ProxyConfiguration.builder()
+                .endpoint(URI.create("http://" + rProxy.host() + ":" + rProxy.port()));
+            if (rProxy.hasCredentials()) {
+                proxyConfiguration.username(rProxy.username()).password(rProxy.password());
+            }
+            builder.httpClientBuilder(Apache5HttpClient.builder().proxyConfiguration(proxyConfiguration.build()));
+        }
+
+        return builder.build();
     }
 
     enum AmazonBedrockEmbeddingModelType {

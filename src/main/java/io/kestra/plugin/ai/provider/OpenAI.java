@@ -74,6 +74,35 @@ import lombok.experimental.SuperBuilder;
                             content: "{{ inputs.prompt }}"
                     """
             }
+        ),
+        @Example(
+            title = "Chat completion through an authenticated HTTP proxy", full = true, code = {
+                """
+                    id: chat_completion_proxy
+                    namespace: company.ai
+
+                    inputs:
+                      - id: prompt
+                        type: STRING
+
+                    tasks:
+                      - id: chat_completion
+                        type: io.kestra.plugin.ai.completion.ChatCompletion
+                        provider:
+                          type: io.kestra.plugin.ai.provider.OpenAI
+                          apiKey: "{{ secret('OPENAI_API_KEY') }}"
+                          modelName: gpt-5-mini
+                          proxy:
+                            type: HTTP
+                            address: proxy.example.com
+                            port: 3128
+                            username: "{{ secret('PROXY_USERNAME') }}"
+                            password: "{{ secret('PROXY_PASSWORD') }}"
+                        messages:
+                          - type: USER
+                            content: "{{ inputs.prompt }}"
+                    """
+            }
         )
     }, aliases = "io.kestra.plugin.langchain4j.provider.OpenAI"
 )
