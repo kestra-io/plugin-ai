@@ -74,14 +74,41 @@ import lombok.experimental.SuperBuilder;
                             content: "{{ inputs.prompt }}"
                     """
             }
+        ),
+        @Example(
+            title = "Chat completion with Meta Muse (basic text completion)", full = true, code = {
+                """
+                    id: chat_completion_meta_muse
+                    namespace: company.ai
+
+                    inputs:
+                      - id: prompt
+                        type: STRING
+
+                    tasks:
+                      - id: chat_completion
+                        type: io.kestra.plugin.ai.completion.ChatCompletion
+                        provider:
+                          type: io.kestra.plugin.ai.provider.OpenAI
+                          apiKey: "{{ secret('META_MODEL_API_KEY') }}"
+                          baseUrl: https://api.meta.ai/v1
+                          modelName: muse-spark-1.3
+                        messages:
+                          - type: SYSTEM
+                            content: You are a helpful assistant, answer concisely.
+                          - type: USER
+                            content: "{{ inputs.prompt }}"
+                    """
+            }
         )
-    }, aliases = "io.kestra.plugin.langchain4j.provider.OpenAI"
+    },
+    aliases = "io.kestra.plugin.langchain4j.provider.OpenAI"
 )
 public class OpenAI extends OpenAICompliantProvider {
     @Schema(
         title = "API base URL",
         description = """
-            Base URL of the OpenAI-compatible API. Override it to target Azure OpenAI, a proxy, a self-hosted gateway, or another vendor that exposes an OpenAI-compatible API, for example Groq. Support for tool calling, structured output, and image generation depends on the vendor. Defaults to `https://api.openai.com/v1`.
+            Base URL of the OpenAI-compatible API. Override it to target Azure OpenAI, a proxy, a self-hosted gateway, or another vendor that exposes an OpenAI-compatible API, for example Groq or Meta Model API. Support for tool calling, structured output, streaming, and image generation depends on both the vendor and the integration. Defaults to `https://api.openai.com/v1`.
             """,
         example = "https://api.openai.com/v1"
     )
