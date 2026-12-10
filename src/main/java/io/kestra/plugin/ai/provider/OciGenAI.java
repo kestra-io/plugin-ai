@@ -1,6 +1,8 @@
 package io.kestra.plugin.ai.provider;
 
 import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.Proxy;
 
 import org.apache.commons.lang3.Strings;
 
@@ -8,6 +10,10 @@ import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.oracle.bmc.Region;
 import com.oracle.bmc.auth.AuthenticationDetailsProvider;
 import com.oracle.bmc.auth.ConfigFileAuthenticationDetailsProvider;
+import com.oracle.bmc.generativeaiinference.GenerativeAiInferenceClient;
+import com.oracle.bmc.http.ClientConfigurator;
+import com.oracle.bmc.http.client.ProxyConfiguration;
+import com.oracle.bmc.http.client.StandardClientProperties;
 
 import io.kestra.core.exceptions.IllegalVariableEvaluationException;
 import io.kestra.core.models.annotations.Example;
@@ -131,6 +137,29 @@ public class OciGenAI extends ModelProvider {
         }
     }
 
+    private GenerativeAiInferenceClient proxiedClient(RunContext runContext) throws IllegalVariableEvaluationException {
+        var rProxy = renderProxy(runContext);
+        if (rProxy == null) {
+            return null;
+        }
+        if (rProxy.type() == Proxy.Type.SOCKS) {
+            throw new IllegalArgumentException("`proxy.type: SOCKS` is not supported by provider OciGenAI: the OCI HTTP client only supports HTTP proxies. Use an HTTP proxy, or remove `proxy`.");
+        }
+
+        var proxyConfiguration = ProxyConfiguration.builder()
+            .proxy(new Proxy(Proxy.Type.HTTP, new InetSocketAddress(rProxy.host(), rProxy.port())));
+        if (rProxy.hasCredentials()) {
+            proxyConfiguration.username(rProxy.username()).password(rProxy.password().toCharArray());
+        }
+        var configuration = proxyConfiguration.build();
+
+        ClientConfigurator configurator = builder -> builder.property(StandardClientProperties.PROXY, configuration);
+        return GenerativeAiInferenceClient.builder()
+            .region(Region.fromRegionCodeOrId(runContext.render(this.getRegion()).as(String.class).orElseThrow()))
+            .clientConfigurator(configurator)
+            .build(createAuthProvider(runContext));
+    }
+
     private ChatModel buildGenAiChatModel(RunContext runContext, ChatConfiguration configuration, String modelName) throws IllegalVariableEvaluationException {
         var rResponseFormat = configuration.computeResponseFormatOrNull(runContext);
         if (rResponseFormat != null && rResponseFormat.type() == ResponseFormatType.JSON) {
@@ -139,7 +168,7 @@ public class OciGenAI extends ModelProvider {
             );
         }
 
-        return OciGenAiChatModel.builder()
+        var builder = OciGenAiChatModel.builder()
             .modelName(modelName)
             .compartmentId(runContext.render(this.getCompartmentId()).as(String.class).orElseThrow())
             .region(Region.fromRegionCodeOrId(runContext.render(this.getRegion()).as(String.class).orElseThrow()))
@@ -151,12 +180,18 @@ public class OciGenAI extends ModelProvider {
             .maxTokens(runContext.render(configuration.getMaxToken()).as(Integer.class).orElse(null))
             .defaultRequestParameters(ChatRequestParameters.builder()
                 .responseFormat(rResponseFormat)
-                .build())
-            .build();
+                .build());
+
+        var proxiedClient = proxiedClient(runContext);
+        if (proxiedClient != null) {
+            builder.genAiClient(proxiedClient);
+        }
+
+        return builder.build();
     }
 
     private ChatModel buildCohereChatModel(RunContext runContext, ChatConfiguration configuration, String modelName) throws IllegalVariableEvaluationException {
-        return OciGenAiCohereChatModel.builder()
+        var builder = OciGenAiCohereChatModel.builder()
             .modelName(modelName)
             .compartmentId(runContext.render(this.getCompartmentId()).as(String.class).orElseThrow())
             .region(Region.fromRegionCodeOrId(runContext.render(this.getRegion()).as(String.class).orElseThrow()))
@@ -168,7 +203,13 @@ public class OciGenAI extends ModelProvider {
             .maxTokens(runContext.render(configuration.getMaxToken()).as(Integer.class).orElse(null))
             .defaultRequestParameters(ChatRequestParameters.builder()
                 .responseFormat(configuration.computeResponseFormatOrNull(runContext))
-                .build())
-            .build();
+                .build());
+
+        var proxiedClient = proxiedClient(runContext);
+        if (proxiedClient != null) {
+            builder.genAiClient(proxiedClient);
+        }
+
+        return builder.build();
     }
 }

@@ -1,5 +1,10 @@
 package io.kestra.plugin.ai.completion;
 
+import java.io.ByteArrayInputStream;
+import java.net.URI;
+import java.util.Base64;
+import java.util.Locale;
+
 import org.slf4j.Logger;
 
 import io.kestra.core.models.annotations.Example;
@@ -31,7 +36,7 @@ import lombok.experimental.SuperBuilder;
 @Schema(
     title = "Generate images from a prompt",
     description = """
-        Calls the configured image model to create an image from the provided text prompt and returns the image URL. Output includes finish reason and token usage; image size/format limits follow the provider model."""
+        Calls the configured image model to create an image from the provided text prompt and returns the image location. Output includes finish reason and token usage; image size/format limits follow the provider model."""
 )
 @NoArgsConstructor
 @Plugin(
@@ -107,6 +112,9 @@ public class ImageGeneration extends Task implements RunnableTask<ImageGeneratio
     @PluginProperty(group = "main")
     private ModelProvider provider;
 
+    private static final String NO_IMAGE_MESSAGE =
+        "The image provider returned no image URL or data; check that the endpoint returns an image URL or inline Base64 data";
+
     @Override
     public ImageGeneration.Output run(RunContext runContext) throws Exception {
         Logger logger = runContext.logger();
@@ -117,19 +125,77 @@ public class ImageGeneration extends Task implements RunnableTask<ImageGeneratio
         // Get the model
         ImageModel model = provider.imageModel(runContext);
 
-        Response<Image> imageUrl = model.generate(renderedPrompt);
-        logger.debug("Generated Image URL: {}", imageUrl.content().url());
+        var response = generate(model, renderedPrompt);
+        var image = response.content();
+        var imageUri = resolveImageUri(runContext, image);
+        logger.debug("Generated Image URL: {}", imageUri);
 
         // send metrics for token usage
-        TokenUsage tokenUsage = TokenUsage.from(imageUrl.tokenUsage());
+        var tokenUsage = TokenUsage.from(response.tokenUsage());
         AIUtils.sendMetrics(runContext, tokenUsage);
 
         return Output.builder()
-            .imageUrl(String.valueOf(imageUrl.content().url()))
+            .imageUrl(imageUri.toString())
             .modelName(AIUtils.modelName(runContext, provider, null))
             .tokenUsage(tokenUsage)
-            .finishReason(imageUrl.finishReason())
+            .finishReason(response.finishReason())
             .build();
+    }
+
+    private static Response<Image> generate(ImageModel model, String prompt) {
+        try {
+            return model.generate(prompt);
+        } catch (IndexOutOfBoundsException e) {
+            // LangChain4j reads the first item of the provider's image list without checking that it is not empty
+            throw new IllegalStateException(NO_IMAGE_MESSAGE, e);
+        }
+    }
+
+    private URI resolveImageUri(RunContext runContext, Image image) throws Exception {
+        if (image == null || (image.url() == null && image.base64Data() == null)) {
+            throw new IllegalStateException(NO_IMAGE_MESSAGE);
+        }
+        if (image.url() != null) {
+            return image.url();
+        }
+        var imageBytes = decodeImage(image.base64Data());
+        return runContext.storage().putFile(new ByteArrayInputStream(imageBytes), imageFileName(image.mimeType()));
+    }
+
+    private static byte[] decodeImage(String base64Data) {
+        try {
+            return Base64.getDecoder().decode(base64Data);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException(
+                "The image provider returned invalid Base64 image data; check that the provider endpoint and model support inline image responses",
+                e
+            );
+        }
+    }
+
+    private static String imageFileName(String mimeType) {
+        return "generated-image" + extensionFor(mimeType);
+    }
+
+    private static String extensionFor(String mimeType) {
+        if (mimeType == null || mimeType.isBlank()) {
+            return ".png";
+        }
+        var normalized = mimeType.toLowerCase(Locale.ROOT).trim();
+        var separator = normalized.indexOf(';');
+        if (separator >= 0) {
+            normalized = normalized.substring(0, separator).trim();
+        }
+        var slash = normalized.lastIndexOf('/');
+        var subtype = slash >= 0 ? normalized.substring(slash + 1) : normalized;
+        return switch (subtype) {
+            case "png" -> ".png";
+            case "jpeg" -> ".jpeg";
+            case "jpg" -> ".jpg";
+            case "webp" -> ".webp";
+            case "gif" -> ".gif";
+            default -> ".png";
+        };
     }
 
     @Builder
@@ -137,7 +203,11 @@ public class ImageGeneration extends Task implements RunnableTask<ImageGeneratio
     public static class Output implements io.kestra.core.models.tasks.Output {
         @Schema(
             title = "Generated image URL",
-            description = "URL of the image produced by the model. Most providers expire these URLs after a short period, so download the image in a downstream task if you need to keep it.",
+            description = """
+                Provider URL or Kestra internal storage URI for the generated image. Inline Base64 responses are stored in Kestra with an extension taken from the image media type, or `.png` when the provider does not set one.
+                The task fails when the provider returns neither a URL nor image data.
+                Most provider URLs expire after a short period, so download the image in a downstream task if you need to keep it.
+                """,
             example = "https://oaidalleapiprodscus.blob.core.windows.net/private/generated-image.png"
         )
         private String imageUrl;

@@ -17,8 +17,11 @@ import io.kestra.plugin.ai.domain.ChatConfiguration;
 import dev.langchain4j.model.chat.request.ResponseFormatType;
 import jakarta.inject.Inject;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
+import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -62,6 +65,33 @@ class LocalAITest {
         var model = localAi().chatModel(runContextFactory.of(Map.of()), ChatConfiguration.builder().build(), Duration.ofSeconds(5));
 
         assertThat(model.chat("Hello")).isEqualTo("Hello John");
+    }
+
+    @Test
+    void chatModel_shouldForwardSeed() throws Exception {
+        wireMock.stubFor(post(urlPathMatching(".*/chat/completions")).willReturn(okJson(RESPONSE)));
+        var configuration = ChatConfiguration.builder().seed(Property.ofValue(42)).build();
+
+        var model = localAi().chatModel(runContextFactory.of(Map.of()), configuration, Duration.ofSeconds(5));
+
+        assertThat(model.chat("Hello")).isEqualTo("Hello John");
+        wireMock.verify(
+            postRequestedFor(urlPathMatching(".*/chat/completions"))
+                .withRequestBody(matchingJsonPath("$.seed", equalTo("42")))
+        );
+    }
+
+    @Test
+    void chatModel_shouldDefaultTemperatureWhenNotSet() throws Exception {
+        wireMock.stubFor(post(urlPathMatching(".*/chat/completions")).willReturn(okJson(RESPONSE)));
+
+        var model = localAi().chatModel(runContextFactory.of(Map.of()), ChatConfiguration.builder().build(), Duration.ofSeconds(5));
+
+        assertThat(model.chat("Hello")).isEqualTo("Hello John");
+        wireMock.verify(
+            postRequestedFor(urlPathMatching(".*/chat/completions"))
+                .withRequestBody(matchingJsonPath("$.temperature", equalTo("0.7")))
+        );
     }
 
     @Test

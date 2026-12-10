@@ -87,29 +87,47 @@ public class WorkersAI extends ModelProvider {
 
     @Override
     public ChatModel chatModel(RunContext runContext, ChatConfiguration configuration) throws IllegalVariableEvaluationException {
-        return WorkersAiChatModel.builder()
+        var builder = WorkersAiChatModel.builder()
             .modelName(runContext.render(this.getModelName()).as(String.class).orElseThrow())
             .accountId(runContext.render(this.accountId).as(String.class).orElseThrow())
-            .apiToken(runContext.render(this.apiKey).as(String.class).orElseThrow())
-            .build();
+            .apiToken(runContext.render(this.apiKey).as(String.class).orElseThrow());
+
+        var httpClientBuilder = buildHttpClientBuilder(runContext);
+        if (httpClientBuilder != null) {
+            builder.httpClientBuilder(httpClientBuilder);
+        }
+
+        return builder.build();
     }
 
     @Override
     public ImageModel imageModel(RunContext runContext) throws IllegalVariableEvaluationException {
-        return WorkersAiImageModel.builder()
+        var builder = WorkersAiImageModel.builder()
             .modelName(runContext.render(this.getModelName()).as(String.class).orElseThrow())
             .accountId(runContext.render(this.accountId).as(String.class).orElseThrow())
-            .apiToken(runContext.render(this.apiKey).as(String.class).orElseThrow())
-            .build();
+            .apiToken(runContext.render(this.apiKey).as(String.class).orElseThrow());
+
+        var httpClientBuilder = buildHttpClientBuilder(runContext);
+        if (httpClientBuilder != null) {
+            builder.httpClientBuilder(httpClientBuilder);
+        }
+
+        return builder.build();
     }
 
     @Override
     public EmbeddingModel embeddingModel(RunContext runContext) throws IllegalVariableEvaluationException {
-        return WorkersAiEmbeddingModel.builder()
+        var builder = WorkersAiEmbeddingModel.builder()
             .modelName(runContext.render(this.getModelName()).as(String.class).orElseThrow())
             .accountId(runContext.render(this.accountId).as(String.class).orElseThrow())
-            .apiToken(runContext.render(this.apiKey).as(String.class).orElseThrow())
-            .build();
+            .apiToken(runContext.render(this.apiKey).as(String.class).orElseThrow());
+
+        var httpClientBuilder = buildHttpClientBuilder(runContext);
+        if (httpClientBuilder != null) {
+            builder.httpClientBuilder(httpClientBuilder);
+        }
+
+        return builder.build();
     }
 
 }

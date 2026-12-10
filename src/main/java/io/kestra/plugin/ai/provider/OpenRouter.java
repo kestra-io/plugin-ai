@@ -15,7 +15,6 @@ import io.kestra.core.runners.RunContext;
 import io.kestra.plugin.ai.domain.ChatConfiguration;
 import io.kestra.plugin.ai.domain.ModelProvider;
 
-import dev.langchain4j.http.client.jdk.JdkHttpClientBuilder;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.listener.ChatModelListener;
 import dev.langchain4j.model.embedding.EmbeddingModel;
@@ -113,7 +112,7 @@ public class OpenRouter extends ModelProvider {
             .maxCompletionTokens(runContext.render(configuration.getMaxToken()).as(Integer.class).orElse(null))
             .timeout(timeout);
 
-        JdkHttpClientBuilder httpClientBuilder = buildHttpClientWithPemIfAvailable(runContext);
+        var httpClientBuilder = buildHttpClientBuilder(runContext);
         if (httpClientBuilder != null) {
             chatModelBuilder.httpClientBuilder(httpClientBuilder);
         }
@@ -123,11 +122,17 @@ public class OpenRouter extends ModelProvider {
 
     @Override
     public ImageModel imageModel(RunContext runContext) throws IllegalVariableEvaluationException {
-        return OpenAiImageModel.builder()
+        var imageModelBuilder = OpenAiImageModel.builder()
             .modelName(runContext.render(this.getModelName()).as(String.class).orElseThrow())
             .apiKey(runContext.render(this.apiKey).as(String.class).orElseThrow())
-            .baseUrl(runContext.render(baseUrl).as(String.class).orElse(BASE_URL))
-            .build();
+            .baseUrl(runContext.render(baseUrl).as(String.class).orElse(BASE_URL));
+
+        var httpClientBuilder = buildHttpClientBuilder(runContext);
+        if (httpClientBuilder != null) {
+            imageModelBuilder.httpClientBuilder(httpClientBuilder);
+        }
+
+        return imageModelBuilder.build();
     }
 
     @Override
@@ -137,7 +142,7 @@ public class OpenRouter extends ModelProvider {
             .apiKey(runContext.render(this.apiKey).as(String.class).orElseThrow())
             .baseUrl(runContext.render(baseUrl).as(String.class).orElse(BASE_URL));
 
-        JdkHttpClientBuilder httpClientBuilder = buildHttpClientWithPemIfAvailable(runContext);
+        var httpClientBuilder = buildHttpClientBuilder(runContext);
         if (httpClientBuilder != null) {
             embeddingModelBuilder.httpClientBuilder(httpClientBuilder);
         }
