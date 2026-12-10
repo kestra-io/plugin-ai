@@ -123,6 +123,11 @@ public class ZhiPuAI extends ModelProvider {
     }
 
     @Override
+    public ChatModel chatModel(RunContext runContext, ChatConfiguration configuration, Duration timeout) throws IllegalVariableEvaluationException {
+        return chatModel(runContext, configuration, timeout, Collections.emptyList());
+    }
+
+    @Override
     public ChatModel chatModel(RunContext runContext, ChatConfiguration configuration, Duration timeout, List<ChatModelListener> additionalListeners) throws IllegalVariableEvaluationException {
         if (configuration.getTopK() != null) {
             throw new IllegalArgumentException("ZhiPu AI models do not support setting the topK parameter.");
@@ -154,6 +159,7 @@ public class ZhiPuAI extends ModelProvider {
             .stops(runContext.render(this.stops).asList(String.class))
             .maxRetries(runContext.render(this.maxRetries).as(Integer.class).orElse(3))
             .maxToken(rMaxToken)
+            .readTimeout(timeout)
             .listeners(allListeners)
             .build();
     }
