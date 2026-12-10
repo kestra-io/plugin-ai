@@ -26,7 +26,7 @@ Set `proxy` (`type`, `address`, `port`, and optionally `username` and `password`
 
 Token and credential calls use the proxy too (Azure, watsonx.ai, and Vertex AI with a service account, user or impersonated credentials). Vertex AI Compute Engine credentials call the metadata server directly, and any other Vertex AI credential type fails the task when `proxy` is set.
 
-A task fails instead of connecting directly when `proxy` is set on a client that cannot honor it: `LocalAI`, `ZhiPuAI`, `DashScope`, the `GoogleVertexAI` image model, `Onnx`, and a `Fallback` itself (set `proxy` on each wrapped provider instead). Google Custom Search and the MCP clients have no `proxy` property, so setting one fails flow validation.
+A task fails instead of connecting directly when `proxy` is set on a client that cannot honor it: `LocalAI` embeddings, `ZhiPuAI`, `DashScope`, the `GoogleVertexAI` image model, `Onnx`, and a `Fallback` itself (set `proxy` on each wrapped provider instead). Google Custom Search and the MCP clients have no `proxy` property, so setting one fails flow validation.
 
 ### Ordered provider fallback
 

@@ -29,6 +29,9 @@ repositories {
 }
 
 final targetJavaVersion = JavaVersion.VERSION_25
+// OkHttp Kestra ships (opentelemetry-exporter-sender-okhttp): 2.0.x, our minimum, has 5.1.0; 2.1.0 has 5.5.1.
+final kestraOkHttpVersion = "5.1.0"
+final verifiedKestraOkHttpVersions = [kestraOkHttpVersion, "5.5.1"]
 
 java {
     sourceCompatibility = targetJavaVersion
@@ -53,6 +56,9 @@ configurations.configureEach {
     // Kestra platform BOMs from 2.2 enforce langchain4j-mcp 1.24, which has no HttpMcpTransport: force the pin past them.
     resolutionStrategy.force "dev.langchain4j:langchain4j-mcp:${langchain4jMcpVersion}",
         "dev.langchain4j:langchain4j-mcp-docker:${langchain4jMcpVersion}"
+    // Kestra ships OkHttp 5: shaded add-ons must match it, okhttp-sse 4.x calls internals OkHttp 5 removed (#600)
+    resolutionStrategy.force "com.squareup.okhttp3:logging-interceptor:${kestraOkHttpVersion}",
+        "com.squareup.okhttp3:okhttp-sse:${kestraOkHttpVersion}"
 }
 
 dependencies {
@@ -346,7 +352,11 @@ shadowJar {
     exclude "org/slf4j/**"
     exclude "ch/qos/logback/**"
     exclude "com/fasterxml/jackson/**"
-    exclude "okhttp3/**"
+    // OkHttp core and Okio come from Kestra (#326), but its add-ons do not (#600)
+    exclude { element ->
+        def path = element.path
+        path.startsWith("okhttp3/") && !(path.startsWith("okhttp3/logging/") || path.startsWith("okhttp3/sse/"))
+    }
     exclude "okio/**"
     exclude "META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA"
     exclude "META-INF/INDEX.LIST"
@@ -432,6 +442,135 @@ tasks.register("verifyShadedJacksonModules") {
     }
 }
 check.dependsOn verifyShadedJacksonModules
+
+// What Kestra provides to plugins, for each OkHttp version verifyShadedOkHttp checks
+verifiedKestraOkHttpVersions.each { okHttpVersion ->
+    def configuration = configurations.create("kestraProvidedOkHttp${okHttpVersion.replace('.', '_')}")
+    dependencies.add(configuration.name, dependencies.enforcedPlatform("io.kestra:platform:$kestraVersion"))
+    dependencies.add(configuration.name, "com.squareup.okhttp3:okhttp-jvm:${okHttpVersion}")
+    dependencies.add(configuration.name, "org.slf4j:slf4j-api")
+}
+
+// Checks the shaded OkHttp add-ons, and DashScope and Pinecone, link against each OkHttp Kestra ships (#326, #600)
+tasks.register("verifyShadedOkHttp") {
+    dependsOn shadowJar
+    def providedByVersion = verifiedKestraOkHttpVersions.collectEntries { v ->
+        [(v): configurations.getByName("kestraProvidedOkHttp${v.replace('.', '_')}")]
+    }
+    providedByVersion.values().each { inputs.files(it) }
+    doLast {
+        def jarFile = shadowJar.archiveFile.get().asFile
+        def callers = [] as List<byte[]>
+        def jarClasses = [] as Set<String>
+        new java.util.zip.ZipFile(jarFile).withCloseable { zip ->
+            def missing = ["okhttp3/logging/HttpLoggingInterceptor.class", "okhttp3/sse/EventSources.class", "okhttp3/sse/internal/RealEventSource.class"]
+                .findAll { zip.getEntry(it) == null }
+            if (missing) {
+                throw new GradleException("${missing} missing from ${jarFile.name} -- Kestra does not provide the OkHttp add-ons, so DashScope and Pinecone fail with NoClassDefFoundError (#600).")
+            }
+            def shaded = ["okhttp3/OkHttpClient.class", "okhttp3/ResponseBody.class", "okio/BufferedSource.class"].findAll { zip.getEntry(it) != null }
+            if (shaded) {
+                throw new GradleException("${shaded} shaded into ${jarFile.name} -- OkHttp core and Okio must come from Kestra, or Tavily fails with a LinkageError (#326).")
+            }
+            zip.entries().each { entry ->
+                def name = entry.name
+                if (name.endsWith(".class")) {
+                    jarClasses << name - ".class"
+                    if (name.startsWith("okhttp3/") || name.startsWith("com/alibaba/dashscope/") || name.startsWith("io/pinecone/")) {
+                        callers << zip.getInputStream(entry).bytes
+                    }
+                }
+            }
+        }
+
+        // Members of OkHttp core and Okio that the add-ons, DashScope and Pinecone use, so internals are checked too
+        def references = [] as Set<List<String>>
+        callers.each { bytes ->
+            java.lang.classfile.ClassFile.of().parse(bytes).constantPool().each { entry ->
+                if (entry instanceof java.lang.classfile.constantpool.MemberRefEntry) {
+                    def owner = entry.owner().asInternalName()
+                    if ((owner.startsWith("okhttp3/") || owner.startsWith("okio/")) && !jarClasses.contains(owner)) {
+                        def kind = entry instanceof java.lang.classfile.constantpool.FieldRefEntry ? "field" : "method"
+                        references << [owner, entry.name().stringValue(), entry.type().stringValue(), kind]
+                    }
+                }
+            }
+        }
+
+        providedByVersion.each { okHttpVersion, provided ->
+            def parent = new URLClassLoader(provided.files.collect { it.toURI().toURL() } as URL[], ClassLoader.getPlatformClassLoader())
+            // Plugin first except for the JDK and SLF4J, like PluginClassLoader with what shadowJar excludes
+            def plugin = new URLClassLoader([jarFile.toURI().toURL()] as URL[], parent) {
+                @Override
+                protected Class<?> loadClass(String name, boolean resolve) {
+                    synchronized (getClassLoadingLock(name)) {
+                        def loaded = findLoadedClass(name)
+                        if (loaded == null && !(name.startsWith("java.") || name.startsWith("javax.") || name.startsWith("org.slf4j."))) {
+                            try {
+                                loaded = findClass(name)
+                            } catch (ClassNotFoundException ignored) {
+                            }
+                        }
+                        if (loaded == null) {
+                            loaded = super.loadClass(name, false)
+                        }
+                        if (resolve) {
+                            resolveClass(loaded)
+                        }
+                        return loaded
+                    }
+                }
+            }
+            try {
+                def unresolved = references.findAll { owner, name, descriptor, kind ->
+                    Class<?> type
+                    try {
+                        type = Class.forName(owner.replace('/', '.'), false, parent)
+                    } catch (ClassNotFoundException | NoClassDefFoundError ignored) {
+                        return true
+                    }
+                    def hierarchy = []
+                    def pending = [type] as LinkedList<Class<?>>
+                    while (pending) {
+                        def current = pending.removeFirst()
+                        if (current != null && !hierarchy.contains(current)) {
+                            hierarchy << current
+                            pending << current.getSuperclass()
+                            pending.addAll(current.getInterfaces())
+                        }
+                    }
+                    !hierarchy.any { Class<?> c ->
+                        if (kind == "field") {
+                            return c.getDeclaredFields().any { it.getName() == name && it.getType().descriptorString() == descriptor }
+                        }
+                        if (name == "<init>") {
+                            return c.getDeclaredConstructors().any { java.lang.invoke.MethodType.methodType(void, it.getParameterTypes()).descriptorString() == descriptor }
+                        }
+                        c.getDeclaredMethods().any { it.getName() == name && java.lang.invoke.MethodType.methodType(it.getReturnType(), it.getParameterTypes()).descriptorString() == descriptor }
+                    }
+                }
+                if (unresolved) {
+                    throw new GradleException("OkHttp ${okHttpVersion} lacks members used by the shaded OkHttp add-ons, DashScope or Pinecone in ${jarFile.name}: " +
+                        unresolved.collect { owner, name, descriptor, kind -> "${owner}.${name}${descriptor}" }.sort() + " (#600)")
+                }
+
+                // Builds an OkHttpClient with HttpLoggingInterceptor: the call that failed in #600
+                def client = plugin.loadClass("com.alibaba.dashscope.protocol.okhttp.OkHttpClientFactory").getMethod("getOkHttpClient").invoke(null)
+                plugin.loadClass("okhttp3.sse.EventSources").getMethod("createFactory", plugin.loadClass("okhttp3.OkHttpClient")).invoke(null, client)
+                if (client.getClass().getClassLoader() != parent) {
+                    throw new GradleException("okhttp3.OkHttpClient was loaded from ${jarFile.name} instead of Kestra's classpath (#326).")
+                }
+            } catch (java.lang.reflect.InvocationTargetException e) {
+                throw new GradleException("DashScope cannot build its OkHttp client from ${jarFile.name} with OkHttp ${okHttpVersion}: ${e.cause}", e.cause)
+            } finally {
+                plugin.close()
+                parent.close()
+            }
+            logger.lifecycle("verifyShadedOkHttp: ${references.size()} OkHttp/Okio references resolve against OkHttp ${okHttpVersion}")
+        }
+    }
+}
+check.dependsOn verifyShadedOkHttp
 
 /**********************************************************************************************************************\
  * Version

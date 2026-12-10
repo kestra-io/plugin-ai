@@ -228,7 +228,28 @@ class ProviderProxyTest {
     }
 
     @Test
-    void localAi_shouldFailFastInsteadOfBypassingTheProxy() {
+    void localAi_chatCompletion_shouldGoThroughAuthenticatedProxy() throws Exception {
+        var task = ChatCompletion.builder()
+            .messages(Property.ofValue(List.of(ChatMessage.builder().type(ChatMessageType.USER).content("Hello").build())))
+            .provider(
+                LocalAI.builder()
+                    .type(LocalAI.class.getName())
+                    .modelName(Property.ofValue("test-model"))
+                    .baseUrl(Property.ofValue(wireMockUrl()))
+                    .proxy(proxyConfiguration(PASSWORD))
+                    .build()
+            )
+            .build();
+
+        var output = task.run(runContextFactory.of(Map.of()));
+
+        assertThat(output.getTextOutput()).contains("Hello through the proxy");
+        assertThat(proxy.challenges()).isPositive();
+        assertThat(proxy.authenticatedRequests()).containsExactly("POST " + wireMockUrl() + "/chat/completions");
+    }
+
+    @Test
+    void localAi_embeddings_shouldFailFastInsteadOfBypassingTheProxy() {
         var provider = LocalAI.builder()
             .type(LocalAI.class.getName())
             .modelName(Property.ofValue("test-model"))
@@ -236,7 +257,6 @@ class ProviderProxyTest {
             .proxy(proxyConfiguration(PASSWORD))
             .build();
 
-        assertProxyRejected(() -> provider.chatModel(runContextFactory.of(Map.of()), ChatConfiguration.builder().build(), Duration.ofSeconds(5)), "LocalAI");
         assertProxyRejected(() -> provider.embeddingModel(runContextFactory.of(Map.of())), "LocalAI");
     }
 
