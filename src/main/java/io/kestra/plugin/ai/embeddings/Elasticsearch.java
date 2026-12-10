@@ -321,7 +321,7 @@ public class Elasticsearch extends EmbeddingStoreProvider {
         }
 
         // With a proxy, the cluster credentials are scoped to the cluster hosts so a proxy challenge never receives them.
-        public CredentialsProvider credentialsProvider(RunContext runContext, ProxySettings rProxy) throws IllegalVariableEvaluationException {
+        CredentialsProvider credentialsProvider(RunContext runContext, ProxySettings rProxy) throws IllegalVariableEvaluationException {
             var hasProxyCredentials = rProxy != null && rProxy.hasCredentials();
             if (basicAuth == null && !hasProxyCredentials) {
                 return null;

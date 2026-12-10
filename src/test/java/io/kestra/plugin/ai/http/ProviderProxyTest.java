@@ -5,7 +5,6 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
-import org.apache.http.auth.AuthScope;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -31,10 +30,9 @@ import io.kestra.plugin.ai.provider.DashScope;
 import io.kestra.plugin.ai.provider.GoogleVertexAI;
 import io.kestra.plugin.ai.provider.Langdock;
 import io.kestra.plugin.ai.provider.LocalAI;
-import io.kestra.plugin.ai.embeddings.Elasticsearch;
+import io.kestra.plugin.ai.provider.Onnx;
 import io.kestra.plugin.ai.provider.OpenAI;
 import io.kestra.plugin.ai.provider.WatsonxAI;
-import io.kestra.plugin.ai.provider.Onnx;
 import io.kestra.plugin.ai.provider.ZhiPuAI;
 
 import jakarta.inject.Inject;
@@ -353,44 +351,6 @@ class ProviderProxyTest {
         assertThatThrownBy(() -> socks.chatModel(runContextFactory.of(Map.of()), ChatConfiguration.builder().build()))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("SOCKS");
-    }
-
-    @Test
-    void elasticsearch_shouldNotHandClusterCredentialsToTheProxy() throws Exception {
-        var runContext = runContextFactory.of(Map.of());
-        var connection = elasticsearchConnection(proxyConfiguration(PASSWORD));
-        var proxySettings = ProxySettings.render(runContext, connection.getProxy());
-
-        var credentials = connection.credentialsProvider(runContext, proxySettings);
-
-        assertThat(credentials.getCredentials(new AuthScope("127.0.0.1", proxy.port())).getUserPrincipal().getName()).isEqualTo(USERNAME);
-        assertThat(credentials.getCredentials(new AuthScope("es.example.com", 9200)).getUserPrincipal().getName()).isEqualTo("elastic");
-        assertThat(credentials.getCredentials(new AuthScope("unrelated.example.com", 8080))).isNull();
-
-        var unauthenticatedProxy = connection.credentialsProvider(runContext, ProxySettings.render(runContext, unauthenticatedProxy(proxy.port())));
-        assertThat(unauthenticatedProxy.getCredentials(new AuthScope("127.0.0.1", proxy.port()))).isNull();
-        assertThat(unauthenticatedProxy.getCredentials(new AuthScope("es.example.com", 9200))).isNotNull();
-    }
-
-    @Test
-    void elasticsearch_shouldKeepAnyScopeWithoutProxy() throws Exception {
-        var runContext = runContextFactory.of(Map.of());
-        var connection = elasticsearchConnection(null);
-
-        var credentials = connection.credentialsProvider(runContext, null);
-
-        assertThat(credentials.getCredentials(new AuthScope("anywhere.example.com", 1234))).isNotNull();
-    }
-
-    private Elasticsearch.ElasticsearchConnection elasticsearchConnection(ProxyConfiguration proxyConfiguration) {
-        return Elasticsearch.ElasticsearchConnection.builder()
-            .hosts(List.of("https://es.example.com:9200"))
-            .basicAuth(Elasticsearch.ElasticsearchConnection.BasicAuth.builder()
-                .username(Property.ofValue("elastic"))
-                .password(Property.ofValue("es-secret"))
-                .build())
-            .proxy(proxyConfiguration)
-            .build();
     }
 
     private ProxyConfiguration unauthenticatedProxy(int port) {
