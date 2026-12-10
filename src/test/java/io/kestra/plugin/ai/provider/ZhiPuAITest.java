@@ -108,6 +108,22 @@ class ZhiPuAITest {
             .hasStackTraceContaining("timed out");
     }
 
+    @Test
+    void chatModel_threeArgumentOverload_shouldApplyTimeout() throws Exception {
+        wireMock.stubFor(
+            post(urlPathMatching(".*/chat/completions"))
+                .willReturn(okJson(CHAT_RESPONSE).withFixedDelay(3000))
+        );
+
+        var model = zhiPuAI()
+            .maxRetries(Property.ofValue(0))
+            .build()
+            .chatModel(runContextFactory.of(Map.of()), ChatConfiguration.builder().build(), Duration.ofMillis(500));
+
+        assertThatThrownBy(() -> model.chat("Hello"))
+            .hasStackTraceContaining("timed out");
+    }
+
     private ZhiPuAI.ZhiPuAIBuilder<?, ?> zhiPuAI() {
         return ZhiPuAI.builder()
             .type(ZhiPuAI.class.getName())
