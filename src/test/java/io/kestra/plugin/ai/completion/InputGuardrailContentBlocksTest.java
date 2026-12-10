@@ -49,6 +49,12 @@ class InputGuardrailContentBlocksTest {
             .build();
     }
 
+    private static Guardrails textRequiredGuardrail() {
+        return Guardrails.builder()
+            .input(List.of(GuardrailRule.builder().expression("{{ message | length > 0 }}").message("Text is required.").build()))
+            .build();
+    }
+
     private static ChatMessage.ContentBlock text(String t) {
         return ChatMessage.ContentBlock.builder().type(ChatMessage.ContentBlock.Type.TEXT).text(t).build();
     }
@@ -138,6 +144,25 @@ class InputGuardrailContentBlocksTest {
 
         assertThat(output.isGuardrailViolated()).isTrue();
         assertThat(output.getGuardrailViolationMessage()).contains("Prompt is too long.");
+    }
+
+    @Test
+    void classificationInputGuardrailCannotSeePdfBlocksText() throws Exception {
+        RunContext runContext = runContextFactory.of(Map.of());
+
+        var task = Classification.builder()
+            .provider(FixedAnswerProvider.builder().type(FixedAnswerProvider.class.getName()).modelName(Property.ofValue("fake")).build())
+            .classes(Property.ofValue(List.of("positive", "negative")))
+            .contentBlocks(Property.ofValue(List.of(
+                ChatMessage.ContentBlock.builder().type(ChatMessage.ContentBlock.Type.PDF).uri("kestra:///docs/report.pdf").build()
+            )))
+            .guardrails(textRequiredGuardrail())
+            .build();
+
+        var output = task.run(runContext);
+
+        assertThat(output.isGuardrailViolated()).isTrue();
+        assertThat(output.getGuardrailViolationMessage()).isEqualTo("Input guardrail: Text is required.");
     }
 
     @SuperBuilder
