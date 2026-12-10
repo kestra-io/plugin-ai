@@ -16,9 +16,9 @@ plugins {
 def isBuildSnapshot = version.toString().endsWith("-SNAPSHOT")
 
 def langchain4jVersion = "1.24.0"
-def langchain4jBetaVersion = "1.24.0-beta34"
+def langchain4jBetaVersion = "1.24.1-beta34"
 // Last langchain4j-mcp release shipping HttpMcpTransport (legacy SSE), see the pin note in dependencies.
-def langchain4jMcpVersion = "1.13.0-beta23"
+def langchain4jMcpVersion = "1.24.0-beta34"
 
 repositories {
     mavenLocal()
@@ -46,10 +46,10 @@ tasks.withType(JavaCompile).configureEach {
 // Security: the platform BOM pins Jackson 2.22.1, affected by the databind and core advisories. Force the patched
 // release until the platform ships it. Jackson 2 is enforced by enforcedPlatform, so a strict constraint conflicts.
 configurations.configureEach {
-    resolutionStrategy.force 'com.fasterxml.jackson.core:jackson-databind:2.22.3',
-        'com.fasterxml.jackson.core:jackson-core:2.22.3'
+    resolutionStrategy.force 'com.fasterxml.jackson.core:jackson-databind:2.23.0',
+        'com.fasterxml.jackson.core:jackson-core:2.23.0'
     // SEC-0369: platform BOM pins guava 33.7.1-jre, remove once it ships >= 33.7.2.
-    resolutionStrategy.force 'com.google.guava:guava:33.7.2-jre'
+    resolutionStrategy.force 'com.google.guava:guava:33.8.0-jre'
     // Kestra platform BOMs from 2.2 enforce langchain4j-mcp 1.24, which has no HttpMcpTransport: force the pin past them.
     resolutionStrategy.force "dev.langchain4j:langchain4j-mcp:${langchain4jMcpVersion}",
         "dev.langchain4j:langchain4j-mcp-docker:${langchain4jMcpVersion}"
@@ -68,7 +68,7 @@ dependencies {
     annotationProcessor group: "io.kestra", name: "processor", version: kestraVersion
     compileOnly group: "io.kestra", name: "core", version: kestraVersion
     compileOnly group: "io.kestra", name: "script", version: kestraVersion
-    implementation "io.kestra:kestra-api-client:2.0.3"
+    implementation "io.kestra:kestra-api-client:2.1.0"
 
     // compileOnly as it comes from Kestra script library
     compileOnly('com.github.docker-java:docker-java') {
@@ -78,7 +78,7 @@ dependencies {
     compileOnly 'com.github.docker-java:docker-java-transport-httpclient5'
 
     // Shared GCP authentication (same behavior as plugin-gcp)
-    implementation 'io.kestra.plugin:plugin-gcp-lib:1.1.1'
+    implementation 'io.kestra.plugin:plugin-gcp-lib:1.1.4'
 
     // Langchain4j model providers (stable)
     implementation "dev.langchain4j:langchain4j:${langchain4jVersion}"
@@ -104,7 +104,7 @@ dependencies {
     implementation "dev.langchain4j:langchain4j-watsonx:${langchain4jBetaVersion}"
 
     implementation('org.bouncycastle:bcpkix-jdk18on') // for PEM
-    implementation "org.apache.tika:tika-core:4.1.0"
+    implementation "org.apache.tika:tika-core:4.2.0"
 
     implementation "dev.langchain4j:langchain4j-code-execution-engine-judge0:${langchain4jBetaVersion}"
 
@@ -139,7 +139,7 @@ dependencies {
     // org.a2aproject.sdk 1.1.0.Final, whose generated grpc classes require a protobuf-java
     // version newer than the one Kestra's platform BOM enforces (3.25.8), which lacks the
     // RuntimeVersion gencode-check class and breaks A2AClient at runtime with NoClassDefFoundError.
-    def langchain4jAgenticVersion = "1.22.0-beta32"
+    def langchain4jAgenticVersion = "1.24.0-beta34"
     implementation "dev.langchain4j:langchain4j-agentic:${langchain4jAgenticVersion}"
     implementation "dev.langchain4j:langchain4j-agentic-a2a:${langchain4jAgenticVersion}"
 
