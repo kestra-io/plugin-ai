@@ -91,7 +91,7 @@ public class LocalAI extends ModelProvider {
                     + "For JSON mode, use the OpenAI provider with baseUrl set to your LocalAI OpenAI-compatible endpoint."
             );
         }
-        return OpenAiChatModel.builder()
+        var chatModelBuilder = OpenAiChatModel.builder()
             .modelName(runContext.render(this.getModelName()).as(String.class).orElseThrow())
             .baseUrl(runContext.render(this.baseUrl).as(String.class).orElseThrow()) // for local, it is required
             .apiKey("not-needed")
@@ -101,8 +101,14 @@ public class LocalAI extends ModelProvider {
             .logRequests(runContext.render(configuration.getLogRequests()).as(Boolean.class).orElse(false))
             .logResponses(runContext.render(configuration.getLogResponses()).as(Boolean.class).orElse(false))
             .maxTokens(runContext.render(configuration.getMaxToken()).as(Integer.class).orElse(null))
-            .timeout(timeout)
-            .build();
+            .timeout(timeout);
+
+        var httpClientBuilder = buildHttpClientBuilder(runContext);
+        if (httpClientBuilder != null) {
+            chatModelBuilder.httpClientBuilder(httpClientBuilder);
+        }
+
+        return chatModelBuilder.build();
     }
 
     @Override
@@ -112,6 +118,7 @@ public class LocalAI extends ModelProvider {
 
     @Override
     public EmbeddingModel embeddingModel(RunContext runContext) throws IllegalVariableEvaluationException {
+        rejectProxy(runContext, "LocalAI", "the underlying client cannot route requests through a proxy.");
         return LocalAiEmbeddingModel.builder()
             .modelName(runContext.render(this.getModelName()).as(String.class).orElseThrow())
             .baseUrl(runContext.render(this.baseUrl).as(String.class).orElseThrow()) // for local, it is required

@@ -91,6 +91,8 @@ dependencies {
     implementation "dev.langchain4j:langchain4j-anthropic:${langchain4jVersion}"
     implementation "dev.langchain4j:langchain4j-azure-open-ai:${langchain4jVersion}"
     implementation "dev.langchain4j:langchain4j-bedrock:${langchain4jVersion}"
+    // Apache HTTP client of the AWS SDK, needed at compile time to route Bedrock through a proxy (already on the runtime classpath)
+    compileOnly "software.amazon.awssdk:apache5-client"
     implementation "dev.langchain4j:langchain4j-google-ai-gemini:${langchain4jVersion}"
     implementation "dev.langchain4j:langchain4j-mistral-ai:${langchain4jVersion}"
     implementation "dev.langchain4j:langchain4j-ollama:${langchain4jVersion}"
