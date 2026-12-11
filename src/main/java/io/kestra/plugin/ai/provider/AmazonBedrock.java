@@ -118,6 +118,11 @@ public class AmazonBedrock extends ModelProvider {
     }
 
     @Override
+    public ChatModel chatModel(RunContext runContext, ChatConfiguration configuration, Duration timeout) throws IllegalVariableEvaluationException {
+        return chatModel(runContext, configuration, timeout, Collections.emptyList());
+    }
+
+    @Override
     public ChatModel chatModel(RunContext runContext, ChatConfiguration configuration, Duration timeout, List<ChatModelListener> additionalListeners) throws IllegalVariableEvaluationException {
         if (configuration.getSeed() != null) {
             throw new IllegalArgumentException("Amazon Bedrock models do not support setting the seed.");
@@ -143,7 +148,7 @@ public class AmazonBedrock extends ModelProvider {
         var credentialsProvider = StaticCredentialsProvider.create(credentials);
 
         return BedrockChatModel.builder()
-            .client(runtimeClient(runContext, credentialsProvider))
+            .client(runtimeClient(runContext, credentialsProvider, timeout))
             .modelId(runContext.render(this.getModelName()).as(String.class).orElseThrow())
             .defaultRequestParameters(
                 BedrockChatRequestParameters.builder()
@@ -160,6 +165,7 @@ public class AmazonBedrock extends ModelProvider {
             .logger(runContext.logger())
             .returnThinking(runContext.render(configuration.getReturnThinking()).as(Boolean.class).orElse(null))
             .listeners(allListeners)
+            .timeout(timeout)
             .build();
     }
 
@@ -198,7 +204,15 @@ public class AmazonBedrock extends ModelProvider {
     }
 
     private BedrockRuntimeClient runtimeClient(RunContext runContext, StaticCredentialsProvider credentialsProvider) throws IllegalVariableEvaluationException {
+        return runtimeClient(runContext, credentialsProvider, null);
+    }
+
+    // The injected client ignores BedrockChatModel.timeout(), so set apiCallTimeout here.
+    BedrockRuntimeClient runtimeClient(RunContext runContext, StaticCredentialsProvider credentialsProvider, Duration timeout) throws IllegalVariableEvaluationException {
         var builder = BedrockRuntimeClient.builder().credentialsProvider(credentialsProvider);
+        if (timeout != null) {
+            builder.overrideConfiguration(config -> config.apiCallTimeout(timeout));
+        }
 
         var rProxy = renderProxy(runContext);
         if (rProxy != null) {
