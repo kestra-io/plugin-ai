@@ -76,6 +76,32 @@ import lombok.experimental.SuperBuilder;
             }
         ),
         @Example(
+            title = "Chat completion with an OpenAI-compatible endpoint (GMI Cloud)", full = true, code = {
+                """
+                    id: chat_completion_gmi_cloud
+                    namespace: company.ai
+
+                    inputs:
+                      - id: prompt
+                        type: STRING
+
+                    tasks:
+                      - id: chat_completion
+                        type: io.kestra.plugin.ai.completion.ChatCompletion
+                        provider:
+                          type: io.kestra.plugin.ai.provider.OpenAI
+                          apiKey: "{{ secret('GMI_CLOUD_API_KEY') }}"
+                          baseUrl: https://api.gmi-serving.com/v1
+                          modelName: deepseek-ai/deepseek-v4.1-flash-1017
+                        messages:
+                          - type: SYSTEM
+                            content: You are a helpful assistant, answer concisely.
+                          - type: USER
+                            content: "{{ inputs.prompt }}"
+                    """
+            }
+        ),
+        @Example(
             title = "Chat completion through an authenticated HTTP proxy", full = true, code = {
                 """
                     id: chat_completion_proxy
@@ -110,7 +136,7 @@ public class OpenAI extends OpenAICompliantProvider {
     @Schema(
         title = "API base URL",
         description = """
-            Base URL of the OpenAI-compatible API. Override it to target Azure OpenAI, a proxy, a self-hosted gateway, or another vendor that exposes an OpenAI-compatible API, for example Groq. Support for tool calling, structured output, and image generation depends on the vendor. Defaults to `https://api.openai.com/v1`.
+            Base URL of the OpenAI-compatible API. Override it to target Azure OpenAI, a proxy, a self-hosted gateway, or another vendor that exposes an OpenAI-compatible API, for example Groq or GMI Cloud. Support for tool calling, structured output, and image generation depends on the vendor. Defaults to `https://api.openai.com/v1`.
             """,
         example = "https://api.openai.com/v1"
     )
