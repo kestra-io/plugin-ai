@@ -2,11 +2,13 @@ package io.kestra.plugin.ai.guardrail;
 
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 import io.kestra.core.models.property.Property;
 import io.kestra.core.runners.RunContext;
 import io.kestra.plugin.ai.domain.GuardrailRule;
 
+import dev.langchain4j.data.message.TextContent;
 import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.guardrail.InputGuardrail;
 import dev.langchain4j.guardrail.InputGuardrailResult;
@@ -38,7 +40,7 @@ public class ExpressionInputGuardrail implements InputGuardrail {
     }
 
     public String checkOrNull(String messageText) {
-        Map<String, Object> context = Map.of("message", messageText);
+        Map<String, Object> context = Map.of("message", messageText == null ? "" : messageText);
 
         for (GuardrailRule rule : rules) {
             try {
@@ -57,7 +59,14 @@ public class ExpressionInputGuardrail implements InputGuardrail {
 
     @Override
     public InputGuardrailResult validate(UserMessage userMessage) {
-        String violation = checkOrNull(userMessage.singleText());
+        String violation = checkOrNull(textOf(userMessage));
         return violation != null ? fatal(violation) : success();
+    }
+
+    private static String textOf(UserMessage userMessage) {
+        return userMessage.contents().stream()
+            .filter(TextContent.class::isInstance)
+            .map(content -> ((TextContent) content).text())
+            .collect(Collectors.joining("\n"));
     }
 }
