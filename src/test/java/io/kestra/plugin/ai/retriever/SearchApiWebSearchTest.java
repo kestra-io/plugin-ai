@@ -1,12 +1,6 @@
 package io.kestra.plugin.ai.retriever;
 
-import java.util.List;
 import java.util.Map;
-
-import dev.langchain4j.rag.content.Content;
-import dev.langchain4j.rag.content.retriever.ContentRetriever;
-import dev.langchain4j.rag.query.Query;
-import jakarta.inject.Inject;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
@@ -16,9 +10,11 @@ import io.kestra.core.models.property.Property;
 import io.kestra.core.runners.RunContextFactory;
 import io.kestra.plugin.ai.domain.SearchApiEngine;
 
+import dev.langchain4j.rag.content.retriever.ContentRetriever;
+import jakarta.inject.Inject;
+
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @ResourceLock("kestra-h2-flyway")
 @KestraTest
@@ -50,18 +46,29 @@ class SearchApiWebSearchTest {
     }
 
     @Test
-    void retriever_givenMaxResults_limitsReturnedContent() {
-        var query = mock(Query.class);
-        var first = mock(Content.class);
-        var second = mock(Content.class);
-        var third = mock(Content.class);
-        var delegate = mock(ContentRetriever.class);
+    void retriever_givenZeroMaxResults_throwsException() throws Exception {
+        var runContext = runContextFactory.of(Map.of("apiKey", "demo"));
+        var retriever = SearchApiWebSearch.builder()
+            .apiKey(Property.ofExpression("{{ apiKey }}"))
+            .maxResults(Property.ofValue(0))
+            .build();
 
-        when(delegate.retrieve(query)).thenReturn(List.of(first, second, third));
+        assertThatThrownBy(() -> retriever.contentRetriever(runContext))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("maxResults must be greater than or equal to 1");
+    }
 
-        var retriever = SearchApiWebSearch.limitResults(delegate, 2);
+    @Test
+    void retriever_givenNegativeMaxResults_throwsException() throws Exception {
+        var runContext = runContextFactory.of(Map.of("apiKey", "demo"));
+        var retriever = SearchApiWebSearch.builder()
+            .apiKey(Property.ofExpression("{{ apiKey }}"))
+            .maxResults(Property.ofValue(-1))
+            .build();
 
-        assertThat(retriever.retrieve(query)).containsExactly(first, second);
+        assertThatThrownBy(() -> retriever.contentRetriever(runContext))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("maxResults must be greater than or equal to 1");
     }
 
     @Test

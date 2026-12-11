@@ -16,8 +16,8 @@ import io.kestra.plugin.ai.domain.SearchApiEngine;
 import dev.langchain4j.rag.content.retriever.ContentRetriever;
 import dev.langchain4j.rag.content.retriever.WebSearchContentRetriever;
 import dev.langchain4j.web.search.searchapi.SearchApiWebSearchEngine;
-
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -30,37 +30,46 @@ import lombok.experimental.SuperBuilder;
 @NoArgsConstructor
 @AllArgsConstructor
 @JsonDeserialize
-@Schema(title = "Retrieve web results with SearchApi", description = """
-    Uses SearchApi to fetch live web context for RAG from Google, Google News, Bing, Bing News or Baidu. Requires an API key; `engine` defaults to `google` and `maxResults` caps returned snippets and defaults to 3. Requests count against SearchApi quotas.
-    """)
-@Plugin(examples = {
-    @Example(full = true, title = "Chat with your data using Retrieval Augmented Generation (RAG) and a SearchApi content retriever. The Chat with RAG retrieves news results from SearchApi and provides a response grounded in data rather than hallucinating.", code = """
-        id: rag_with_searchapi
-        namespace: company.ai
+@Schema(
+    title = "Retrieve web results with SearchApi",
+    description = """
+        Uses SearchApi to fetch live web context for RAG from Google, Google News, Bing, Bing News or Baidu. Requires an API key; `engine` defaults to `google` and `maxResults` caps returned snippets and defaults to 3. Requests count against SearchApi quotas.
+        """
+)
+@Plugin(
+    examples = {
+        @Example(
+            full = true,
+            title = "Chat with your data using Retrieval Augmented Generation (RAG) and a SearchApi content retriever. The Chat with RAG retrieves news results from SearchApi and provides a response grounded in data rather than hallucinating.",
+            code = """
+                id: rag_with_searchapi
+                namespace: company.ai
 
-        inputs:
-          - id: prompt
-            type: STRING
-            defaults: What is the latest release of Kestra?
+                inputs:
+                  - id: prompt
+                    type: STRING
+                    defaults: What is the latest release of Kestra?
 
-        tasks:
-          - id: chat_with_rag_and_searchapi_content_retriever
-            type: io.kestra.plugin.ai.rag.ChatCompletion
-            chatProvider:
-              type: io.kestra.plugin.ai.provider.GoogleGemini
-              modelName: gemini-3.5-flash-lite
-              apiKey: "{{ secret('GEMINI_API_KEY') }}"
-            contentRetrievers:
-              - type: io.kestra.plugin.ai.retriever.SearchApiWebSearch
-                apiKey: "{{ secret('SEARCHAPI_API_KEY') }}"
-                engine: GOOGLE_NEWS
-                maxResults: 5
-                parameters:
-                  hl: en
-                  gl: us
-            prompt: "{{ inputs.prompt }}"
-        """)
-})
+                tasks:
+                  - id: chat_with_rag_and_searchapi_content_retriever
+                    type: io.kestra.plugin.ai.rag.ChatCompletion
+                    chatProvider:
+                      type: io.kestra.plugin.ai.provider.GoogleGemini
+                      modelName: gemini-3.5-flash-lite
+                      apiKey: "{{ secret('GEMINI_API_KEY') }}"
+                    contentRetrievers:
+                      - type: io.kestra.plugin.ai.retriever.SearchApiWebSearch
+                        apiKey: "{{ secret('SEARCHAPI_API_KEY') }}"
+                        engine: GOOGLE_NEWS
+                        maxResults: 5
+                        parameters:
+                          hl: en
+                          gl: us
+                    prompt: "{{ inputs.prompt }}"
+                """
+        )
+    }
+)
 public class SearchApiWebSearch extends ContentRetrieverProvider {
 
     @Schema(title = "API Key", description = """
@@ -78,10 +87,15 @@ public class SearchApiWebSearch extends ContentRetrieverProvider {
     @PluginProperty(group = "main")
     private Property<SearchApiEngine> engine = Property.ofValue(SearchApiEngine.GOOGLE);
 
-    @Schema(title = "Maximum results", description = """
-        Number of search results retrieved for each query. Defaults to `3`.
-        """, example = "5")
+    @Schema(
+        title = "Maximum results",
+        description = """
+            Maximum number of results returned by the retriever from a single SearchApi response. The number of results available depends on the selected SearchApi engine and its page limits. Defaults to `3`.
+            """,
+        example = "5"
+    )
     @NotNull
+    @Min(1)
     @Builder.Default
     @PluginProperty(group = "main")
     private Property<Integer> maxResults = Property.ofValue(3);
@@ -95,34 +109,39 @@ public class SearchApiWebSearch extends ContentRetrieverProvider {
     @Override
     public ContentRetriever contentRetriever(RunContext runContext) throws IllegalVariableEvaluationException {
         var maxResults = runContext.render(this.maxResults)
-                .as(Integer.class)
-                .orElse(3);
+            .as(Integer.class)
+            .orElse(3);
+
+        if (maxResults < 1) {
+            throw new IllegalArgumentException("maxResults must be greater than or equal to 1");
+        }
+
         var searchEngine = SearchApiWebSearchEngine.builder()
-            .apiKey(runContext.render(this.apiKey).as(String.class)
-                .orElseThrow(() -> new IllegalArgumentException(
-                    "SearchApi apiKey rendered to an empty value, check the secret it references")))
+            .apiKey(
+                runContext.render(this.apiKey).as(String.class)
+                    .orElseThrow(
+                        () -> new IllegalArgumentException(
+                            "SearchApi apiKey rendered to an empty value, check the secret it references"
+                        )
+                    )
+            )
             .engine(
                 runContext.render(this.engine)
                     .as(SearchApiEngine.class)
                     .orElse(SearchApiEngine.GOOGLE)
-                    .getValue())
+                    .getValue()
+            )
             .optionalParameters(
                 this.parameters == null
                     ? Map.of()
-                    : runContext.render(this.parameters).asMap(String.class, Object.class))
+                    : runContext.render(this.parameters).asMap(String.class, Object.class)
+            )
             .build();
 
-        var delegate = WebSearchContentRetriever.builder()
+        return WebSearchContentRetriever.builder()
             .webSearchEngine(searchEngine)
+            .maxResults(maxResults)
             .build();
-
-        return limitResults(delegate, maxResults);
     }
 
-    static ContentRetriever limitResults(ContentRetriever delegate, int maxResults) {
-        return query -> delegate.retrieve(query)
-            .stream()
-            .limit(maxResults)
-            .toList();
-    }
 }
