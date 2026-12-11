@@ -136,7 +136,7 @@ public class OpenAI extends OpenAICompliantProvider {
     @Schema(
         title = "API base URL",
         description = """
-            Base URL of the OpenAI-compatible API. Override it to target Azure OpenAI, a proxy, a self-hosted gateway, or another vendor that exposes an OpenAI-compatible API, for example Groq or GMI Cloud. Support for tool calling, structured output, and image generation depends on the vendor. Defaults to `https://api.openai.com/v1`.
+            Base URL of the OpenAI-compatible API. Override it to target Azure OpenAI, a proxy, a self-hosted gateway, or another vendor that exposes an OpenAI-compatible API, for example Groq. Support for tool calling, structured output, and image generation depends on the vendor. Defaults to `https://api.openai.com/v1`.
             """,
         example = "https://api.openai.com/v1"
     )
