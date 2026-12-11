@@ -1,30 +1,52 @@
 package io.kestra.plugin.ai.provider;
 
 import java.time.Duration;
-import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
 
 import io.kestra.core.context.TestRunContextFactory;
 import io.kestra.core.junit.annotations.KestraTest;
 import io.kestra.core.models.property.Property;
+import io.kestra.core.runners.RunContext;
 import io.kestra.plugin.ai.domain.ChatConfiguration;
 
-import dev.langchain4j.model.chat.listener.ChatModelListener;
 import jakarta.inject.Inject;
-import software.amazon.awssdk.core.SdkClient;
+import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
+import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 
 @ResourceLock("kestra-h2-flyway")
 @KestraTest
 class AmazonBedrockTest {
     @Inject
     private TestRunContextFactory runContextFactory;
+
+    private String previousRegion;
+
+    @BeforeEach
+    void setAwsRegion() {
+        previousRegion = System.getProperty("aws.region");
+        System.setProperty("aws.region", "us-east-1");
+    }
+
+    @AfterEach
+    void restoreAwsRegion() {
+        if (previousRegion == null) {
+            System.clearProperty("aws.region");
+        } else {
+            System.setProperty("aws.region", previousRegion);
+        }
+    }
 
     private AmazonBedrock provider() {
         return AmazonBedrock.builder()
@@ -38,25 +60,19 @@ class AmazonBedrockTest {
     @Test
     void chatModel_shouldApplyTaskTimeout() throws Exception {
         var timeout = Duration.ofMillis(500);
-        var previousRegion = System.getProperty("aws.region");
-        System.setProperty("aws.region", "us-east-1");
-        try {
-            var model = provider().chatModel(
-                runContextFactory.of(Map.of()),
-                ChatConfiguration.empty(),
-                timeout,
-                List.<ChatModelListener>of()
-            );
+        var bedrock = spy(provider());
+        var runContext = runContextFactory.of(Map.of());
 
-            // BedrockChatModel.timeout() is ignored when a client is injected.
-            // The AWS client's apiCallTimeout is what aborts the Converse call.
-            assertThat(apiCallTimeout(model)).contains(timeout);
-        } finally {
-            if (previousRegion == null) {
-                System.clearProperty("aws.region");
-            } else {
-                System.setProperty("aws.region", previousRegion);
-            }
+        assertThat(bedrock.chatModel(runContext, ChatConfiguration.empty(), timeout)).isNotNull();
+        verify(bedrock).runtimeClient(any(RunContext.class), any(StaticCredentialsProvider.class), eq(timeout));
+
+        try (var client = provider().runtimeClient(
+            runContext,
+            StaticCredentialsProvider.create(AwsBasicCredentials.create("test-key", "test-secret")),
+            timeout
+        )) {
+            // The injected client ignores BedrockChatModel.timeout(), so set apiCallTimeout here.
+            assertThat(client.serviceClientConfiguration().overrideConfiguration().apiCallTimeout()).contains(timeout);
         }
     }
 
@@ -80,23 +96,6 @@ class AmazonBedrockTest {
             .build();
 
         // the AWS client resolves a region at build time; no network call is made
-        var previousRegion = System.getProperty("aws.region");
-        System.setProperty("aws.region", "us-east-1");
-        try {
-            assertThat(provider().chatModel(runContextFactory.of(Map.of()), configuration)).isNotNull();
-        } finally {
-            if (previousRegion == null) {
-                System.clearProperty("aws.region");
-            } else {
-                System.setProperty("aws.region", previousRegion);
-            }
-        }
-    }
-
-    private static Optional<Duration> apiCallTimeout(Object model) throws Exception {
-        var field = model.getClass().getDeclaredField("client");
-        field.setAccessible(true);
-        var client = (SdkClient) field.get(model);
-        return client.serviceClientConfiguration().overrideConfiguration().apiCallTimeout();
+        assertThat(provider().chatModel(runContextFactory.of(Map.of()), configuration)).isNotNull();
     }
 }

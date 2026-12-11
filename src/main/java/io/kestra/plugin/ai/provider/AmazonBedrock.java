@@ -118,6 +118,11 @@ public class AmazonBedrock extends ModelProvider {
     }
 
     @Override
+    public ChatModel chatModel(RunContext runContext, ChatConfiguration configuration, Duration timeout) throws IllegalVariableEvaluationException {
+        return chatModel(runContext, configuration, timeout, Collections.emptyList());
+    }
+
+    @Override
     public ChatModel chatModel(RunContext runContext, ChatConfiguration configuration, Duration timeout, List<ChatModelListener> additionalListeners) throws IllegalVariableEvaluationException {
         if (configuration.getSeed() != null) {
             throw new IllegalArgumentException("Amazon Bedrock models do not support setting the seed.");
@@ -202,9 +207,8 @@ public class AmazonBedrock extends ModelProvider {
         return runtimeClient(runContext, credentialsProvider, null);
     }
 
-    // Chat passes the task timeout so the injected AWS client aborts the Converse call.
-    // Embeddings call the overload above and keep the client default.
-    private BedrockRuntimeClient runtimeClient(RunContext runContext, StaticCredentialsProvider credentialsProvider, Duration timeout) throws IllegalVariableEvaluationException {
+    // The injected client ignores BedrockChatModel.timeout(), so set apiCallTimeout here.
+    BedrockRuntimeClient runtimeClient(RunContext runContext, StaticCredentialsProvider credentialsProvider, Duration timeout) throws IllegalVariableEvaluationException {
         var builder = BedrockRuntimeClient.builder().credentialsProvider(credentialsProvider);
         if (timeout != null) {
             builder.overrideConfiguration(config -> config.apiCallTimeout(timeout));
