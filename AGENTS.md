@@ -76,6 +76,7 @@ Infrastructure dependencies (Docker Compose services):
 - `io.kestra.plugin.ai.rag.ChatCompletion`
 - `io.kestra.plugin.ai.rag.IngestDocument`
 - `io.kestra.plugin.ai.rag.Search`
+- `io.kestra.plugin.ai.retriever.ContextDevWebSearch`
 - `io.kestra.plugin.ai.retriever.EmbeddingStoreRetriever`
 - `io.kestra.plugin.ai.retriever.FirecrawlWebSearch`
 - `io.kestra.plugin.ai.retriever.GoogleCustomWebSearch`
@@ -84,6 +85,7 @@ Infrastructure dependencies (Docker Compose services):
 - `io.kestra.plugin.ai.tool.A2AClient`
 - `io.kestra.plugin.ai.tool.AIAgent`
 - `io.kestra.plugin.ai.tool.CodeExecution`
+- `io.kestra.plugin.ai.tool.ContextDevWebSearch`
 - `io.kestra.plugin.ai.tool.DockerMcpClient`
 - `io.kestra.plugin.ai.tool.FirecrawlWebSearch`
 - `io.kestra.plugin.ai.tool.GoogleCustomWebSearch`
