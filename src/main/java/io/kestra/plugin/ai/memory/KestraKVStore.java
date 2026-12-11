@@ -104,9 +104,9 @@ public class KestraKVStore extends MemoryProvider {
         Optional<KVEntry> kvEntry = runContext.namespaceKv(runContext.flowInfo().namespace()).get(key);
         if (kvEntry.isPresent() && !kvEntry.get().expirationDate().isBefore(Instant.now())) {
             try {
-                if (runContext.render(this.getDrop()).as(Drop.class).orElse(Drop.NEVER) == Drop.AFTER_TASKRUN) {
-                    String rMemoryId = runContext.render(this.getMemoryId()).as(String.class).orElseThrow();
-                    kvStore.delete(rMemoryId);
+                Drop drop = runContext.render(this.getDrop()).as(Drop.class).orElse(Drop.NEVER);
+                if (drop == Drop.BEFORE_TASKRUN) {
+                    kvStore.delete(key);
                 } else {
                     KVValue value = runContext.namespaceKv(runContext.flowInfo().namespace()).getValue(kvEntry.get().key()).orElseThrow();
                     List<ChatMessage> messages = ChatMessageDeserializer.messagesFromJson((String) value.value());
