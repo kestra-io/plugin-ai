@@ -92,7 +92,7 @@ import lombok.experimental.SuperBuilder;
                           type: io.kestra.plugin.ai.provider.OpenAI
                           apiKey: "{{ secret('GMI_CLOUD_API_KEY') }}"
                           baseUrl: https://api.gmi-serving.com/v1
-                          modelName: deepseek-ai/DeepSeek-V4.1-Flash
+                          modelName: deepseek-ai/deepseek-v4.1-flash-1017
                         messages:
                           - type: SYSTEM
                             content: You are a helpful assistant, answer concisely.
