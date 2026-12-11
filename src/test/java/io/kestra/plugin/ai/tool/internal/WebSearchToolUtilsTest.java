@@ -12,28 +12,30 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class WebSearchToolUtilsTest {
 
+    private static final int MAX_RESULTS = 10;
+
     @Test
     void shouldAcceptPositiveMaxResults() {
-        assertEquals(1, WebSearchToolUtils.checkMaxResults(1));
-        assertEquals(3, WebSearchToolUtils.checkMaxResults(3));
-        assertEquals(10, WebSearchToolUtils.checkMaxResults(10));
+        assertEquals(1, WebSearchToolUtils.checkMaxResults(1, MAX_RESULTS));
+        assertEquals(3, WebSearchToolUtils.checkMaxResults(3, MAX_RESULTS));
+        assertEquals(10, WebSearchToolUtils.checkMaxResults(10, MAX_RESULTS));
     }
 
     @Test
     void shouldRejectZeroMaxResults() {
         IllegalArgumentException exception = assertThrows(
             IllegalArgumentException.class,
-            () -> WebSearchToolUtils.checkMaxResults(0)
+            () -> WebSearchToolUtils.checkMaxResults(0, MAX_RESULTS)
         );
 
-        assertTrue(exception.getMessage().contains("greater than or equal to 1"));
+        assertTrue(exception.getMessage().contains("between 1 and 10"));
     }
 
     @Test
     void shouldRejectNegativeMaxResults() {
         assertThrows(
             IllegalArgumentException.class,
-            () -> WebSearchToolUtils.checkMaxResults(-1)
+            () -> WebSearchToolUtils.checkMaxResults(-1, MAX_RESULTS)
         );
     }
 
@@ -41,7 +43,15 @@ class WebSearchToolUtilsTest {
     void shouldRejectNullMaxResults() {
         assertThrows(
             IllegalArgumentException.class,
-            () -> WebSearchToolUtils.checkMaxResults(null)
+            () -> WebSearchToolUtils.checkMaxResults(null, MAX_RESULTS)
+        );
+    }
+
+    @Test
+    void shouldRejectMaxResultsAboveLimit() {
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> WebSearchToolUtils.checkMaxResults(11, MAX_RESULTS)
         );
     }
 
@@ -55,7 +65,7 @@ class WebSearchToolUtilsTest {
         };
 
         WebSearchEngine configuredEngine =
-            WebSearchToolUtils.withMaxResults(searchEngine, 7);
+            WebSearchToolUtils.withMaxResults(searchEngine, 7, MAX_RESULTS);
 
         configuredEngine.search(
             WebSearchRequest.builder()
@@ -73,7 +83,7 @@ class WebSearchToolUtilsTest {
 
         assertThrows(
             IllegalArgumentException.class,
-            () -> WebSearchToolUtils.withMaxResults(searchEngine, 0)
+            () -> WebSearchToolUtils.withMaxResults(searchEngine, 0, MAX_RESULTS)
         );
     }
 
@@ -83,7 +93,17 @@ class WebSearchToolUtilsTest {
 
         assertThrows(
             IllegalArgumentException.class,
-            () -> WebSearchToolUtils.withMaxResults(searchEngine, null)
+            () -> WebSearchToolUtils.withMaxResults(searchEngine, null, MAX_RESULTS)
+        );
+    }
+
+    @Test
+    void shouldRejectMaxResultsAboveLimitWhenConfiguringEngine() {
+        WebSearchEngine searchEngine = request -> null;
+
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> WebSearchToolUtils.withMaxResults(searchEngine, 11, MAX_RESULTS)
         );
     }
 }

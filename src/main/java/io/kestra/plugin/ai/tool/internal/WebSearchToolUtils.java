@@ -7,10 +7,10 @@ public final class WebSearchToolUtils {
     private WebSearchToolUtils() {
     }
 
-    public static int checkMaxResults(Integer maxResults) {
-        if (maxResults == null || maxResults < 1) {
+    public static int checkMaxResults(Integer maxResults, int max) {
+        if (maxResults == null || maxResults < 1 || maxResults > max) {
             throw new IllegalArgumentException(
-                "`maxResults` must be greater than or equal to 1, got " + maxResults
+                "`maxResults` must be between 1 and " + max + ", got " + maxResults
             );
         }
 
@@ -19,9 +19,10 @@ public final class WebSearchToolUtils {
 
     public static WebSearchEngine withMaxResults(
         WebSearchEngine searchEngine,
-        Integer maxResults
+        Integer maxResults,
+        int max
     ) {
-        int validatedMaxResults = checkMaxResults(maxResults);
+        var validatedMaxResults = checkMaxResults(maxResults, max);
 
         return request -> searchEngine.search(
             WebSearchRequest.builder()

@@ -4,6 +4,11 @@ import java.util.Map;
 
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 
+import dev.langchain4j.agent.tool.ToolSpecification;
+import dev.langchain4j.service.tool.ToolExecutor;
+import dev.langchain4j.web.search.WebSearchEngine;
+import dev.langchain4j.web.search.WebSearchTool;
+import dev.langchain4j.web.search.google.customsearch.GoogleCustomWebSearchEngine;
 import io.kestra.core.exceptions.IllegalVariableEvaluationException;
 import io.kestra.core.models.annotations.Example;
 import io.kestra.core.models.annotations.Plugin;
@@ -12,17 +17,11 @@ import io.kestra.core.models.property.Property;
 import io.kestra.core.runners.RunContext;
 import io.kestra.plugin.ai.domain.ToolProvider;
 import io.kestra.plugin.ai.tool.internal.WebSearchToolUtils;
-
-import dev.langchain4j.agent.tool.ToolSpecification;
-import dev.langchain4j.service.tool.ToolExecutor;
-import dev.langchain4j.web.search.WebSearchEngine;
-import dev.langchain4j.web.search.WebSearchTool;
-import dev.langchain4j.web.search.google.customsearch.GoogleCustomWebSearchEngine;
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import lombok.AllArgsConstructor;
-import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.experimental.SuperBuilder;
@@ -83,13 +82,36 @@ public class GoogleCustomWebSearch extends ToolProvider {
 
     @Schema(
         title = "Maximum results",
-        description = "Maximum number of search results returned for each agent search. Defaults to 3.",
+        description = """
+            Maximum number of search results returned for each agent search.
+            Valid range: 1 to 10. If omitted, Google's default of 1 is preserved.
+            """,
         example = "5"
     )
-    @NotNull
-    @Builder.Default
     @PluginProperty(group = "main")
-    private Property<@Min(1) Integer> maxResults = Property.ofValue(3);
+    private Property<@Min(1) @Max(10) Integer> maxResults;
+
+    WebSearchEngine createSearchEngine(
+        RunContext runContext,
+        Map<String, Object> additionalVariables
+    ) throws IllegalVariableEvaluationException {
+        var rApiKey = runContext.render(this.apiKey)
+            .as(String.class, additionalVariables)
+            .orElseThrow(() -> new IllegalArgumentException(
+                "`apiKey` is required for Google Custom Search"
+            ));
+
+        var rCsi = runContext.render(this.csi)
+            .as(String.class, additionalVariables)
+            .orElseThrow(() -> new IllegalArgumentException(
+                "`csi` is required for Google Custom Search"
+            ));
+
+        return GoogleCustomWebSearchEngine.builder()
+            .apiKey(rApiKey)
+            .csi(rCsi)
+            .build();
+    }
 
     @Override
     public Map<ToolSpecification, ToolExecutor> tool(
@@ -97,19 +119,24 @@ public class GoogleCustomWebSearch extends ToolProvider {
         Map<String, Object> additionalVariables
     ) throws IllegalVariableEvaluationException {
 
-        final WebSearchEngine searchEngine = GoogleCustomWebSearchEngine.builder()
-            .apiKey(runContext.render(this.apiKey)
-                .as(String.class, additionalVariables).orElseThrow())
-            .csi(runContext.render(this.csi)
-                .as(String.class, additionalVariables).orElseThrow())
-            .build();
+        var searchEngine = createSearchEngine(runContext, additionalVariables);
+
+        // Preserve Google's existing default when maxResults is omitted.
+        if (this.maxResults == null) {
+            return extract(new WebSearchTool(searchEngine));
+        }
 
         var rMaxResults = runContext.render(this.maxResults)
             .as(Integer.class, additionalVariables)
-            .orElse(3);
+            .orElseThrow(() -> new IllegalArgumentException(
+                "`maxResults` could not be resolved to an integer"
+            ));
 
-        WebSearchEngine configuredSearchEngine =
-            WebSearchToolUtils.withMaxResults(searchEngine, rMaxResults);
+        var configuredSearchEngine = WebSearchToolUtils.withMaxResults(
+            searchEngine,
+            rMaxResults,
+            10
+        );
 
         return extract(new WebSearchTool(configuredSearchEngine));
     }
