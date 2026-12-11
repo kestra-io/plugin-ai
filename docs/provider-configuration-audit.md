@@ -1,4 +1,3 @@
-
 # Provider Configuration Audit
 
 This audit tracks whether each chat provider forwards the common
@@ -9,7 +8,6 @@ This audit tracks whether each chat provider forwards the common
 - **Forwarded**: Confirmed in provider implementation.
 - **Rejected**: Provider explicitly rejects the setting.
 - **Not forwarded**: The inspected implementation does not pass it.
-- **Verify**: Provider-specific implementation still needs inspection.
 - **N/A**: Not applicable to that provider.
 
 ## Common configuration settings
@@ -31,7 +29,7 @@ This audit tracks whether each chat provider forwards the common
 
 | Provider | Temperature | Top P | Top K | Seed | Max tokens | Request logging | Response logging | Thinking enabled | Thinking budget | Return thinking |
 |---|---|---|---|---|---|---|---|---|---|---|
-| AmazonBedrock | Forwarded | Forwarded | Forwarded | Rejected | Forwarded | Forwarded | Forwarded | Forwarded | Forwarded | Forwarded |
+| AmazonBedrock | Forwarded | Forwarded | Forwarded | Rejected | Forwarded | Forwarded | Forwarded | Not forwarded | Forwarded | Forwarded |
 | Anthropic | Forwarded | Forwarded | Forwarded | Rejected | Forwarded | Forwarded | Forwarded | Forwarded | Forwarded | Forwarded |
 | AzureOpenAI | Forwarded | Forwarded | Rejected | Forwarded | Forwarded | Forwarded | Forwarded | Not forwarded | Not forwarded | Not forwarded |
 | Cohere | Forwarded (base) | Forwarded (base) | Rejected (base) | Forwarded (base) | Forwarded (base) | Forwarded (base) | Forwarded (base) | Not forwarded (base) | Not forwarded (base) | Forwarded (base) |
@@ -50,11 +48,14 @@ This audit tracks whether each chat provider forwards the common
 | OciGenAI | Forwarded | Forwarded | Forwarded | Forwarded | Forwarded | Not forwarded | Not forwarded | Not forwarded | Not forwarded | Not forwarded |
 | Ollama | Forwarded | Forwarded | Forwarded | Forwarded | Forwarded | Forwarded | Forwarded | Forwarded | Not forwarded | Forwarded |
 | OpenAI | Forwarded (base) | Forwarded (base) | Rejected (base) | Forwarded (base) | Forwarded (base) | Forwarded (base) | Forwarded (base) | Not forwarded (base) | Not forwarded (base) | Forwarded (base) |
-| OpenRouter | Forwarded | Forwarded | Rejected (base) | Forwarded | Forwarded | Forwarded | Forwarded | Not forwarded | Not forwarded | Forwarded |
+| OpenRouter | Forwarded | Forwarded | Not forwarded | Forwarded | Forwarded | Forwarded | Forwarded | Not forwarded | Not forwarded | Forwarded |
 | WatsonxAI | Forwarded | Forwarded | Not forwarded | Forwarded | Forwarded | Forwarded | Forwarded | Not forwarded | Not forwarded | Not forwarded |
 | WorkersAI | Not forwarded | Not forwarded | Not forwarded | Not forwarded | Not forwarded | Not forwarded | Not forwarded | Not forwarded | Not forwarded | Not forwarded |
 | XAI | Forwarded (base) | Forwarded (base) | Rejected (base) | Forwarded (base) | Forwarded (base) | Forwarded (base) | Forwarded (base) | Not forwarded (base) | Not forwarded (base) | Forwarded (base) |
 | ZhiPuAI | Forwarded | Forwarded | Rejected | Rejected | Forwarded | Forwarded | Forwarded | Not forwarded | Not forwarded | Not forwarded |
+
+`Onnx` is not listed in the matrix because it is an embedding-only provider
+with no chat configuration to forward.
 
 **Important:** "Not forwarded (base)" means the shared `OpenAICompliantProvider`
 builder does not pass the setting. It does not establish that the vendor API
@@ -112,8 +113,9 @@ LocalAI forwards temperature, topP, maxToken, request logging and response
 logging. The inspected builder does not pass topK, seed or thinking settings.
 
 OpenRouter forwards temperature, topP, seed, maxToken, request logging,
-response logging and returnThinking. Its shared base implementation rejects
-topK. The inspected builder does not pass thinking settings.
+response logging and returnThinking. It extends `ModelProvider` directly, so it
+does not reject topK: a configured topK is silently ignored. The inspected
+builder does not pass thinking settings.
 
 
 ## Unsupported settings and implementation gaps
@@ -138,13 +140,14 @@ interchangeably.
 
 | Provider | Settings | Notes |
 |---|---|---|
+| AmazonBedrock | Thinking enabled | Reasoning is toggled only by the thinking budget (`enableReasoning(thinkingBudgetTokens)`); `thinkingEnabled` is never read. |
 | AzureOpenAI | Thinking enabled, thinking budget, return thinking | Not passed by the inspected builder implementation. |
 | DashScope | Thinking enabled, thinking budget, return thinking | Not passed by the inspected Qwen model builder. |
 | GitHubModels | Top K, thinking enabled, thinking budget | Not passed by the inspected OpenAI chat builder. |
 | Langdock (OPENAI route) | Thinking enabled, thinking budget | Not passed by OpenAICompliantProvider. |
 | LocalAI | Top K, seed, thinking enabled, thinking budget, return thinking | Not passed by the inspected builder implementation. |
 | MistralAI | Thinking enabled, thinking budget | Not passed by the inspected builder implementation. |
-| OpenRouter | Thinking enabled, thinking budget | Not passed by the inspected builder implementation. |
+| OpenRouter | Top K, thinking enabled, thinking budget | Not passed by the inspected builder implementation. A configured topK is silently ignored rather than rejected. |
 | OpenAI-compatible base providers | Thinking enabled, thinking budget | Not passed by the shared base implementation. |
 | OciGenAI | Request logging, response logging, thinking enabled, thinking budget, return thinking | Neither OCI model builder passes these settings. |
 | WatsonxAI | Top K, thinking enabled, thinking budget, return thinking | Not passed by the inspected WatsonxChatModel builder. |
@@ -203,17 +206,31 @@ the reason.
 
 ### Remaining providers
 
-Other providers in the audit matrix are not yet covered by the shared
-contract test. Their forwarding behavior is recorded in the audit and
-should be covered by provider-specific tests where feasible.
+The providers below accept a base URL (`endpoint` for AzureOpenAI and Ollama),
+so they can be tested offline in principle. They are not covered by the shared
+contract test yet, for the reasons listed. Their forwarding behavior is
+recorded in the audit matrix above.
+
+| Provider | Why it is not covered yet |
+|---|---|
+| GitHubModels | Uses the OpenAI wire format but extends `ModelProvider`, not `OpenAICompliantProvider`, so it does not fit the shared test's provider type. Silently ignores topK instead of rejecting it, so it needs its own expectation. |
+| OpenRouter | Uses the OpenAI wire format but extends `ModelProvider`, not `OpenAICompliantProvider`. Silently ignores topK instead of rejecting it, so it needs its own expectation. |
+| LocalAI | Uses the OpenAI wire format but extends `ModelProvider`. Does not forward topK or seed, so it needs its own expectations. |
+| MistralAI | Uses the OpenAI wire format but extends `ModelProvider`. Rejects topK with its own message, so it needs its own expectation. |
+| Anthropic | Uses the Anthropic messages format and path. Needs its own JSON stub, as the Langdock ANTHROPIC route test does. |
+| GoogleGemini | Uses the Gemini request format and path. Needs its own JSON stub. |
+| Ollama | Uses the Ollama chat format and path, configured through `endpoint`. Needs its own JSON stub. |
+| AzureOpenAI | Uses a deployment-based URL and its own SDK client, configured through `endpoint`. Needs its own stub setup. |
+| DashScope | Uses the DashScope Qwen SDK with its own request format. Needs its own stub setup. |
+| ZhiPuAI | Uses the ZhiPu SDK with its own request format. Needs its own stub setup. |
+| WatsonxAI | Uses the watsonx SDK, which also involves IAM token handling. Needs its own stub setup. |
 
 Do not treat an untested provider as contract-tested merely because
 its implementation inherits a shared base class.
 
 ## Follow-up work
 
-1. Verify every remaining `Verify` entry against the provider implementation.
-2. Expand the shared parameterized JUnit contract test to cover the remaining eligible providers.
-3. Document vendor-unsupported settings separately from implementation gaps.
-4. Fix genuine forwarding gaps in separate provider-specific changes.
-5. Keep this audit synchronized with the contract test.
+1. Expand the shared parameterized JUnit contract test to cover the remaining eligible providers.
+2. Document vendor-unsupported settings separately from implementation gaps.
+3. Fix genuine forwarding gaps in separate provider-specific changes.
+4. Keep this audit synchronized with the contract test.
