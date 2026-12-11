@@ -13,6 +13,7 @@ import io.kestra.core.runners.RunContext;
 import io.kestra.plugin.ai.http.ApacheHttpClientBuilder;
 import io.kestra.plugin.ai.http.ProxySettings;
 import io.kestra.plugin.ai.domain.ToolProvider;
+import io.kestra.plugin.ai.tool.internal.WebSearchToolUtils;
 
 import dev.langchain4j.agent.tool.ToolSpecification;
 import dev.langchain4j.service.tool.ToolExecutor;
@@ -20,6 +21,8 @@ import dev.langchain4j.web.search.WebSearchEngine;
 import dev.langchain4j.web.search.WebSearchTool;
 import dev.langchain4j.web.search.tavily.TavilyWebSearchEngine;
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -57,6 +60,7 @@ import io.kestra.core.models.annotations.PluginProperty;
                         tools:
                           - type: io.kestra.plugin.ai.tool.TavilyWebSearch
                             apiKey: "{{ secret('TAVILY_API_KEY') }}"
+                            maxResults: 5
                     """
             }
         ),
@@ -87,17 +91,47 @@ public class TavilyWebSearch extends ToolProvider {
     @PluginProperty(group = "connection")
     private ProxyConfiguration proxy;
 
-    @Override
-    public Map<ToolSpecification, ToolExecutor> tool(RunContext runContext, Map<String, Object> additionalVariables) throws IllegalVariableEvaluationException {
-        var searchEngineBuilder = TavilyWebSearchEngine.builder()
-            .apiKey(runContext.render(this.apiKey).as(String.class, additionalVariables).orElseThrow());
+    @Schema(
+        title = "Maximum results",
+        description = """
+            Maximum number of search results to return for each agent search.
+            Valid range: 1 to 20. If omitted, Tavily uses its default of 5 results.
+            """,
+        example = "5"
+    )
+    @PluginProperty(group = "main")
+    private Property<@Min(1) @Max(20) Integer> maxResults;
+
+    WebSearchEngine createSearchEngine(RunContext runContext, Map<String, Object> additionalVariables) throws IllegalVariableEvaluationException {
+        var rApiKey = runContext.render(this.apiKey)
+            .as(String.class, additionalVariables)
+            .orElseThrow(() -> new IllegalArgumentException("`apiKey` is required for Tavily web search"));
+        var searchEngineBuilder = TavilyWebSearchEngine.builder().apiKey(rApiKey);
 
         var httpClientBuilder = ApacheHttpClientBuilder.forProxy(runContext, proxy);
         if (httpClientBuilder != null) {
             searchEngineBuilder.httpClientBuilder(httpClientBuilder);
         }
-        final WebSearchEngine searchEngine = searchEngineBuilder.build();
 
-        return extract(new WebSearchTool(searchEngine));
+        return searchEngineBuilder.build();
+    }
+
+    @Override
+    public Map<ToolSpecification, ToolExecutor> tool(RunContext runContext, Map<String, Object> additionalVariables) throws IllegalVariableEvaluationException {
+        var searchEngine = createSearchEngine(runContext, additionalVariables);
+
+        // Preserve Tavily's existing default when maxResults is omitted
+        if (this.maxResults == null) {
+            return extract(new WebSearchTool(searchEngine));
+        }
+
+        var rMaxResults = WebSearchToolUtils.checkMaxResults(
+            runContext.render(this.maxResults)
+                .as(Integer.class, additionalVariables)
+                .orElseThrow(() -> new IllegalArgumentException("`maxResults` could not be resolved to an integer")),
+            20
+        );
+
+        return extract(new WebSearchTool(WebSearchToolUtils.withMaxResults(searchEngine, rMaxResults, 20)));
     }
 }

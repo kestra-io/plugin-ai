@@ -16,11 +16,10 @@ import io.kestra.plugin.ai.http.ApacheHttpClientBuilder;
 import io.kestra.plugin.ai.http.ProxySettings;
 import io.kestra.plugin.ai.domain.ToolProvider;
 import io.kestra.plugin.ai.tool.internal.FirecrawlWebSearchEngines;
+import io.kestra.plugin.ai.tool.internal.WebSearchToolUtils;
 
 import dev.langchain4j.agent.tool.ToolSpecification;
 import dev.langchain4j.service.tool.ToolExecutor;
-import dev.langchain4j.web.search.WebSearchEngine;
-import dev.langchain4j.web.search.WebSearchRequest;
 import dev.langchain4j.web.search.WebSearchTool;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Max;
@@ -186,9 +185,7 @@ public class FirecrawlWebSearch extends ToolProvider {
         var rMaxResults = FirecrawlWebSearchEngines.checkMaxResults(runContext.render(this.maxResults).as(Integer.class, additionalVariables).orElse(5));
 
         // WebSearchTool sends no result count, so Firecrawl would return its default of 10 results per search
-        WebSearchEngine cappedSearchEngine = request -> searchEngine.search(
-            WebSearchRequest.builder().searchTerms(request.searchTerms()).maxResults(rMaxResults).build()
-        );
+        var cappedSearchEngine = WebSearchToolUtils.withMaxResults(searchEngine, rMaxResults, 100);
 
         return extract(new WebSearchTool(cappedSearchEngine));
     }
