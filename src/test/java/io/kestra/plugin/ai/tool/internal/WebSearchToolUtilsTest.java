@@ -23,7 +23,7 @@ class WebSearchToolUtilsTest {
 
     @Test
     void shouldRejectZeroMaxResults() {
-        IllegalArgumentException exception = assertThrows(
+        var exception = assertThrows(
             IllegalArgumentException.class,
             () -> WebSearchToolUtils.checkMaxResults(0, MAX_RESULTS)
         );

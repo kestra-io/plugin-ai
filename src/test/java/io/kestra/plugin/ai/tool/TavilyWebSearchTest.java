@@ -61,7 +61,7 @@ class TavilyWebSearchTest {
         var tools = provider.tool(runContext(), Map.of());
         var entry = tools.entrySet().iterator().next();
 
-        ToolExecutor executor = entry.getValue();
+        var executor = entry.getValue();
 
         var request = ToolExecutionRequest.builder()
             .id("test-search")
