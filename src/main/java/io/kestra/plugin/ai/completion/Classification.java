@@ -200,14 +200,22 @@ public class Classification extends Task implements RunnableTask<Classification.
 
         logger.debug("Generated Classification: {}", response.aiMessage().text());
 
+        // The model call is billed whether or not the output guardrail rejects the response
+        TokenUsage tokenUsage = TokenUsage.from(response.tokenUsage());
+        AIUtils.sendMetrics(runContext, tokenUsage);
+
         // Output guardrail check
         String outputViolation = GuardrailsEvaluator.checkOutput(guardrails, response, runContext);
         if (outputViolation != null) {
-            return buildGuardrailViolationOutput(logger, "Output guardrail violated: {}", outputViolation, "Output guardrail: ", AIUtils.modelName(runContext, provider, response.modelName()));
+            logger.warn("Output guardrail violated: {}", outputViolation);
+            return Output.builder()
+                .modelName(AIUtils.modelName(runContext, provider, response.modelName()))
+                .tokenUsage(tokenUsage)
+                .finishReason(response.finishReason())
+                .guardrailViolated(true)
+                .guardrailViolationMessage("Output guardrail: " + outputViolation)
+                .build();
         }
-
-        TokenUsage tokenUsage = TokenUsage.from(response.tokenUsage());
-        AIUtils.sendMetrics(runContext, tokenUsage);
 
         return Output.builder()
             .classification(response.aiMessage().text())
