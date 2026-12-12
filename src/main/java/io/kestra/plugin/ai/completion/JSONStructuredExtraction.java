@@ -279,14 +279,22 @@ public class JSONStructuredExtraction extends Task implements RunnableTask<JSONS
         ChatResponse answer = model.chat(chatRequest);
         logger.debug("Generated Structured Extraction: {}", answer.aiMessage().text());
 
+        // The model call is billed whether or not the output guardrail rejects the response
+        TokenUsage tokenUsage = TokenUsage.from(answer.tokenUsage());
+        AIUtils.sendMetrics(runContext, tokenUsage);
+
         // Output guardrail check
         String outputViolation = GuardrailsEvaluator.checkOutput(guardrails, answer, runContext);
         if (outputViolation != null) {
-            return buildGuardrailViolationOutput(logger, "Output guardrail violated: {}", outputViolation, "Output guardrail: ", AIUtils.modelName(runContext, provider, answer.modelName()));
+            logger.warn("Output guardrail violated: {}", outputViolation);
+            return Output.builder()
+                .modelName(AIUtils.modelName(runContext, provider, answer.modelName()))
+                .tokenUsage(tokenUsage)
+                .finishReason(answer.finishReason())
+                .guardrailViolated(true)
+                .guardrailViolationMessage("Output guardrail: " + outputViolation)
+                .build();
         }
-
-        TokenUsage tokenUsage = TokenUsage.from(answer.tokenUsage());
-        AIUtils.sendMetrics(runContext, tokenUsage);
 
         return Output.builder()
             .schemaName(rSchemaName)
