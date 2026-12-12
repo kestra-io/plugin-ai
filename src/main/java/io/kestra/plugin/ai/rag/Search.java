@@ -199,7 +199,9 @@ public class Search extends Task implements RunnableTask<Search.Output> {
         var renderedFetchType = runContext.render(this.fetchType).as(FetchType.class).orElse(NONE);
         switch (renderedFetchType) {
             case NONE:
-                output = Output.builder().build();
+                output = Output.builder()
+                    .size(fetchedItemsCount)
+                    .build();
                 runContext.metric(Counter.of("fetch.size", 0, "fetch", "false", "store", "false"));
                 break;
             case FETCH:
