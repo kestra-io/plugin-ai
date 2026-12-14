@@ -118,9 +118,9 @@ public class Fallback extends ModelProvider {
     }
 
     private void validateNoOuterConnectionProperties() {
-        if (getBaseUrl() != null || getClientPem() != null || getCaPem() != null) {
+        if (getBaseUrl() != null || getClientPem() != null || getCaPem() != null || getProxy() != null) {
             throw new IllegalArgumentException(
-                "Fallback does not use outer `baseUrl`, `clientPem`, or `caPem`; configure these properties on the appropriate nested provider instead."
+                "Fallback does not use outer `baseUrl`, `clientPem`, `caPem`, or `proxy`; configure these properties on the appropriate nested provider instead."
             );
         }
     }

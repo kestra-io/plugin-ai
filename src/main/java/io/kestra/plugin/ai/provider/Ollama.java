@@ -15,7 +15,6 @@ import io.kestra.core.runners.RunContext;
 import io.kestra.plugin.ai.domain.ChatConfiguration;
 import io.kestra.plugin.ai.domain.ModelProvider;
 
-import dev.langchain4j.http.client.jdk.JdkHttpClientBuilder;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.listener.ChatModelListener;
 import dev.langchain4j.model.embedding.EmbeddingModel;
@@ -112,7 +111,7 @@ public class Ollama extends ModelProvider {
             .timeout(timeout)
             .listeners(allListeners);
 
-        JdkHttpClientBuilder httpClientBuilder = buildHttpClientWithPemIfAvailable(runContext);
+        var httpClientBuilder = buildHttpClientBuilder(runContext);
         if (httpClientBuilder != null) {
             chatModelBuilder.httpClientBuilder(httpClientBuilder);
         }
@@ -136,7 +135,7 @@ public class Ollama extends ModelProvider {
             .modelName(runContext.render(this.getModelName()).as(String.class).orElseThrow())
             .baseUrl(runContext.render(this.endpoint).as(String.class).orElseThrow());
 
-        JdkHttpClientBuilder httpClientBuilder = buildHttpClientWithPemIfAvailable(runContext);
+        var httpClientBuilder = buildHttpClientBuilder(runContext);
         if (httpClientBuilder != null) {
             embeddingModelBuilder.httpClientBuilder(httpClientBuilder);
         }

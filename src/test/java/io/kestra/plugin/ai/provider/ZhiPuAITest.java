@@ -1,5 +1,7 @@
 package io.kestra.plugin.ai.provider;
 
+import java.time.Duration;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
@@ -23,6 +25,7 @@ import jakarta.inject.Inject;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @ResourceLock("kestra-h2-flyway")
 @KestraTest
@@ -36,22 +39,24 @@ class ZhiPuAITest {
         .options(wireMockConfig().dynamicPort())
         .build();
 
+    private static final String CHAT_RESPONSE = """
+        {
+          "id": "chatcmpl-zhipu-test",
+          "created": 1700000000,
+          "model": "glm-4",
+          "choices": [{
+            "index": 0,
+            "message": {"role": "assistant", "content": "Hello John"},
+            "finish_reason": "stop"
+          }],
+          "usage": {"prompt_tokens": 10, "completion_tokens": 3, "total_tokens": 13}
+        }""";
+
     @BeforeEach
     void stubChatCompletions() {
         wireMock.stubFor(
             post(urlPathMatching(".*/chat/completions"))
-                .willReturn(okJson("""
-                    {
-                      "id": "chatcmpl-zhipu-test",
-                      "created": 1700000000,
-                      "model": "glm-4",
-                      "choices": [{
-                        "index": 0,
-                        "message": {"role": "assistant", "content": "Hello John"},
-                        "finish_reason": "stop"
-                      }],
-                      "usage": {"prompt_tokens": 10, "completion_tokens": 3, "total_tokens": 13}
-                    }"""))
+                .willReturn(okJson(CHAT_RESPONSE))
         );
     }
 
@@ -85,6 +90,38 @@ class ZhiPuAITest {
             postRequestedFor(urlPathMatching(".*/chat/completions"))
                 .withRequestBody(matchingJsonPath("$.max_tokens", equalTo("64")))
         );
+    }
+
+    @Test
+    void chatModel_shouldApplyTimeout() throws Exception {
+        wireMock.stubFor(
+            post(urlPathMatching(".*/chat/completions"))
+                .willReturn(okJson(CHAT_RESPONSE).withFixedDelay(3000))
+        );
+
+        var model = zhiPuAI()
+            .maxRetries(Property.ofValue(0))
+            .build()
+            .chatModel(runContextFactory.of(Map.of()), ChatConfiguration.builder().build(), Duration.ofMillis(500), Collections.emptyList());
+
+        assertThatThrownBy(() -> model.chat("Hello"))
+            .hasStackTraceContaining("timed out");
+    }
+
+    @Test
+    void chatModel_threeArgumentOverload_shouldApplyTimeout() throws Exception {
+        wireMock.stubFor(
+            post(urlPathMatching(".*/chat/completions"))
+                .willReturn(okJson(CHAT_RESPONSE).withFixedDelay(3000))
+        );
+
+        var model = zhiPuAI()
+            .maxRetries(Property.ofValue(0))
+            .build()
+            .chatModel(runContextFactory.of(Map.of()), ChatConfiguration.builder().build(), Duration.ofMillis(500));
+
+        assertThatThrownBy(() -> model.chat("Hello"))
+            .hasStackTraceContaining("timed out");
     }
 
     private ZhiPuAI.ZhiPuAIBuilder<?, ?> zhiPuAI() {

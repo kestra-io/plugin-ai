@@ -185,18 +185,20 @@ public class DockerModel extends OpenAICompliantProvider {
                     "Runner OpenAI-compatible endpoint, e.g. http://localhost:12434/engines/v1."
             );
         }
-        assertHostResolvable(resolvedBaseUrl);
+        if (renderProxy(runContext) == null) {
+            assertHostResolvable(resolvedBaseUrl);
+        }
         String diffuserUrl = matcher.replaceFirst(DIFFUSER_PATH);
 
         // Docker Model Runner's diffusers backend mishandles cleartext HTTP/2 upgrade headers
         // (Upgrade: h2c / HTTP2-Settings), causing it to lose the request body and fail with a "Field required" error.
         // Forcing HTTP/1.1 suppresses these upgrade headers.
-        JdkHttpClientBuilder httpClientBuilder = buildHttpClientWithPemIfAvailable(runContext);
+        var httpClientBuilder = buildHttpClientBuilder(runContext);
         if (httpClientBuilder == null) {
             httpClientBuilder = JdkHttpClient.builder()
                 .httpClientBuilder(HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1));
-        } else {
-            httpClientBuilder.httpClientBuilder().version(HttpClient.Version.HTTP_1_1);
+        } else if (httpClientBuilder instanceof JdkHttpClientBuilder jdkHttpClientBuilder) {
+            jdkHttpClientBuilder.httpClientBuilder().version(HttpClient.Version.HTTP_1_1);
         }
 
         return OpenAiImageModel.builder()
@@ -208,6 +210,9 @@ public class DockerModel extends OpenAICompliantProvider {
     }
 
     private void assertHostResolvable(RunContext runContext) throws IllegalVariableEvaluationException {
+        if (renderProxy(runContext) != null) {
+            return;
+        }
         assertHostResolvable(runContext.render(getBaseUrl()).as(String.class).orElse(DEFAULT_BASE_URL));
     }
 

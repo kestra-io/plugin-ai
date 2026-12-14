@@ -14,7 +14,6 @@ import io.kestra.core.runners.RunContext;
 import io.kestra.plugin.ai.domain.ChatConfiguration;
 import io.kestra.plugin.ai.domain.ModelProvider;
 
-import dev.langchain4j.http.client.jdk.JdkHttpClientBuilder;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.listener.ChatModelListener;
 import dev.langchain4j.model.chat.request.ResponseFormat;
@@ -102,7 +101,7 @@ public abstract class OpenAICompliantProvider extends ModelProvider {
                 .strictJsonSchema(true);
         }
 
-        JdkHttpClientBuilder httpClientBuilder = buildHttpClientWithPemIfAvailable(runContext);
+        var httpClientBuilder = buildHttpClientBuilder(runContext);
         if (httpClientBuilder != null) {
             chatModelBuilder.httpClientBuilder(httpClientBuilder);
         }
@@ -112,11 +111,17 @@ public abstract class OpenAICompliantProvider extends ModelProvider {
 
     @Override
     public ImageModel imageModel(RunContext runContext) throws IllegalVariableEvaluationException {
-        return OpenAiImageModel.builder()
+        var imageModelBuilder = OpenAiImageModel.builder()
             .modelName(runContext.render(this.getModelName()).as(String.class).orElseThrow())
             .apiKey(resolveApiKey(runContext))
-            .baseUrl(runContext.render(getBaseUrl()).as(String.class).orElseThrow())
-            .build();
+            .baseUrl(runContext.render(getBaseUrl()).as(String.class).orElseThrow());
+
+        var httpClientBuilder = buildHttpClientBuilder(runContext);
+        if (httpClientBuilder != null) {
+            imageModelBuilder.httpClientBuilder(httpClientBuilder);
+        }
+
+        return imageModelBuilder.build();
     }
 
     @Override
@@ -126,7 +131,7 @@ public abstract class OpenAICompliantProvider extends ModelProvider {
             .apiKey(resolveApiKey(runContext))
             .baseUrl(runContext.render(getBaseUrl()).as(String.class).orElseThrow());
 
-        JdkHttpClientBuilder httpClientBuilder = buildHttpClientWithPemIfAvailable(runContext);
+        var httpClientBuilder = buildHttpClientBuilder(runContext);
         if (httpClientBuilder != null) {
             embeddingModelBuilder.httpClientBuilder(httpClientBuilder);
         }

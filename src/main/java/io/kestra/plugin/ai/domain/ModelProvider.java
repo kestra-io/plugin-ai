@@ -26,12 +26,16 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 
 import io.kestra.core.exceptions.IllegalVariableEvaluationException;
+import io.kestra.core.http.client.configurations.ProxyConfiguration;
 import io.kestra.core.models.annotations.Plugin;
 import io.kestra.core.models.property.Property;
 import io.kestra.core.plugins.AdditionalPlugin;
 import io.kestra.core.plugins.serdes.PluginDeserializer;
 import io.kestra.core.runners.RunContext;
+import io.kestra.plugin.ai.http.ApacheHttpClientBuilder;
+import io.kestra.plugin.ai.http.ProxySettings;
 
+import dev.langchain4j.http.client.HttpClientBuilder;
 import dev.langchain4j.http.client.HttpClientBuilderLoader;
 import dev.langchain4j.http.client.jdk.JdkHttpClientBuilder;
 import dev.langchain4j.model.chat.ChatModel;
@@ -93,6 +97,21 @@ public abstract class ModelProvider extends AdditionalPlugin {
     @PluginProperty(group = "advanced")
     private Property<String> caPem;
 
+    @Schema(
+        title = "Proxy configuration",
+        description = """
+            Proxy used to reach the provider. \
+            Set `type` to `HTTP` (or `SOCKS`, accepted only without credentials): it defaults to `DIRECT`, which means no proxy. \
+            Basic proxy authentication is supported for HTTP proxies, also on HTTPS targets. \
+            AmazonBedrock, GoogleVertexAI, OciGenAI and WatsonxAI accept HTTP proxies only (SOCKS is rejected), and WatsonxAI additionally rejects proxy credentials. \
+            Token and credential calls use the proxy too (Azure, Vertex AI with a service account, user or impersonated credentials, watsonx.ai), except Vertex AI Compute Engine credentials, which call the metadata server directly; other Vertex AI credential types are rejected. \
+            When `proxy` is set on a provider that cannot route its requests through a proxy, the task fails instead of connecting directly. \
+            Not set by default, in which case requests go directly to the provider.""",
+        example = ProxySettings.EXAMPLE
+    )
+    @PluginProperty(group = "connection")
+    private ProxyConfiguration proxy;
+
     public abstract ChatModel chatModel(RunContext runContext, ChatConfiguration configuration) throws IllegalVariableEvaluationException;
 
     public ChatModel chatModel(RunContext runContext, ChatConfiguration configuration, Duration timeout) throws IllegalVariableEvaluationException {
@@ -107,33 +126,61 @@ public abstract class ModelProvider extends AdditionalPlugin {
 
     public abstract EmbeddingModel embeddingModel(RunContext runContext) throws IllegalVariableEvaluationException;
 
-    protected JdkHttpClientBuilder buildHttpClientWithPemIfAvailable(RunContext runContext) throws IllegalVariableEvaluationException {
+    protected ProxySettings renderProxy(RunContext runContext) throws IllegalVariableEvaluationException {
+        return ProxySettings.render(runContext, proxy);
+    }
 
-        String clientPem = runContext.render(this.clientPem).as(String.class).orElse(null);
-        String caPem = runContext.render(this.caPem).as(String.class).orElse(null);
+    protected void rejectProxy(RunContext runContext, String provider, String hint) throws IllegalVariableEvaluationException {
+        ProxySettings.rejectUnsupported(runContext, proxy, "provider " + provider, hint);
+    }
 
-        if (clientPem == null && caPem == null) {
-            runContext.logger().debug("No PEM certificates provided, using default HttpClient");
+    /**
+     * Returns the langchain4j HTTP client builder to use, or {@code null} to keep the library default
+     * when neither a proxy nor a PEM certificate is configured.
+     */
+    protected HttpClientBuilder buildHttpClientBuilder(RunContext runContext) throws IllegalVariableEvaluationException {
+        var rProxy = renderProxy(runContext);
+        var rClientPem = runContext.render(this.clientPem).as(String.class).orElse(null);
+        var rCaPem = runContext.render(this.caPem).as(String.class).orElse(null);
+
+        if (rProxy == null && rClientPem == null && rCaPem == null) {
+            runContext.logger().debug("No proxy or PEM certificates provided, using default HttpClient");
             return null;
         }
 
-        try (
-            ByteArrayInputStream clientPemStream = clientPem != null ? new ByteArrayInputStream(clientPem.getBytes(StandardCharsets.UTF_8)) : null;
-            ByteArrayInputStream caPemStream = caPem != null ? new ByteArrayInputStream(caPem.getBytes(StandardCharsets.UTF_8)) : null
-        ) {
-
-            HttpClient.Builder httpClient = withPemCertificate(clientPemStream, caPemStream);
+        try {
+            if (rProxy != null) {
+                runContext.logger().debug("Routing AI provider requests through proxy {}", rProxy);
+                var builder = new ApacheHttpClientBuilder().proxy(rProxy);
+                if (rClientPem != null || rCaPem != null) {
+                    builder.sslContext(sslContext(rClientPem, rCaPem));
+                }
+                return builder;
+            }
 
             return ((JdkHttpClientBuilder) HttpClientBuilderLoader.loadHttpClientBuilder())
-                .httpClientBuilder(httpClient);
-
+                .httpClientBuilder(HttpClient.newBuilder().sslContext(sslContext(rClientPem, rCaPem)));
         } catch (Exception e) {
             runContext.logger().error("Error while setting up mTLS HTTP client: {}", e.getMessage(), e);
             throw new IllegalArgumentException("Exception while trying to setup AI Service certificates", e);
         }
     }
 
+    private static SSLContext sslContext(String clientPem, String caPem) throws Exception {
+        try (
+            var clientPemStream = clientPem != null ? new ByteArrayInputStream(clientPem.getBytes(StandardCharsets.UTF_8)) : null;
+            var caPemStream = caPem != null ? new ByteArrayInputStream(caPem.getBytes(StandardCharsets.UTF_8)) : null
+        ) {
+            return createSslContext(clientPemStream, caPemStream);
+        }
+    }
+
     public static HttpClient.Builder withPemCertificate(InputStream clientPemIs, InputStream caPem)
+        throws KeyStoreException, IOException, NoSuchAlgorithmException, CertificateException, KeyManagementException, UnrecoverableKeyException {
+        return HttpClient.newBuilder().sslContext(createSslContext(clientPemIs, caPem));
+    }
+
+    private static SSLContext createSslContext(InputStream clientPemIs, InputStream caPem)
         throws KeyStoreException, IOException, NoSuchAlgorithmException, CertificateException, KeyManagementException, UnrecoverableKeyException {
 
         PrivateKey privateKey = null;
@@ -174,6 +221,6 @@ public abstract class ModelProvider extends AdditionalPlugin {
         SSLContext sslContext = SSLContext.getInstance("TLS");
         sslContext.init(kmf.getKeyManagers(), tmf.getTrustManagers(), new SecureRandom());
 
-        return HttpClient.newBuilder().sslContext(sslContext);
+        return sslContext;
     }
 }

@@ -4,12 +4,13 @@ import java.net.URI;
 import java.time.Duration;
 
 import dev.langchain4j.community.web.search.firecrawl.FirecrawlWebSearchEngine;
+import dev.langchain4j.http.client.HttpClientBuilder;
 
 public final class FirecrawlWebSearchEngines {
     private FirecrawlWebSearchEngines() {
     }
 
-    public static FirecrawlWebSearchEngine buildEngine(String rApiKey, Boolean rScrapeContent, String rLocation, String rTimeBasedFilter, String rBaseUrl, Duration rTimeout) {
+    public static FirecrawlWebSearchEngine buildEngine(String rApiKey, Boolean rScrapeContent, String rLocation, String rTimeBasedFilter, String rBaseUrl, Duration rTimeout, HttpClientBuilder httpClientBuilder) {
         if (rApiKey == null) {
             throw new IllegalArgumentException("`apiKey` is required: set it to your Firecrawl API key, stored as a Kestra secret");
         }
@@ -20,6 +21,9 @@ public final class FirecrawlWebSearchEngines {
             .timeBasedFilter(rTimeBasedFilter);
         if (rTimeout != null) {
             builder.timeout(rTimeout);
+        }
+        if (httpClientBuilder != null) {
+            builder.httpClientBuilder(httpClientBuilder);
         }
         if (rBaseUrl != null) {
             var scheme = URI.create(rBaseUrl).getScheme();

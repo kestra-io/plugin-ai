@@ -76,6 +76,35 @@ import lombok.experimental.SuperBuilder;
             }
         ),
         @Example(
+            title = "Chat completion through an authenticated HTTP proxy", full = true, code = {
+                """
+                    id: chat_completion_proxy
+                    namespace: company.ai
+
+                    inputs:
+                      - id: prompt
+                        type: STRING
+
+                    tasks:
+                      - id: chat_completion
+                        type: io.kestra.plugin.ai.completion.ChatCompletion
+                        provider:
+                          type: io.kestra.plugin.ai.provider.OpenAI
+                          apiKey: "{{ secret('OPENAI_API_KEY') }}"
+                          modelName: gpt-5-mini
+                          proxy:
+                            type: HTTP
+                            address: proxy.example.com
+                            port: 3128
+                            username: "{{ secret('PROXY_USERNAME') }}"
+                            password: "{{ secret('PROXY_PASSWORD') }}"
+                        messages:
+                          - type: USER
+                            content: "{{ inputs.prompt }}"
+                    """
+            }
+        ),
+        @Example(
             title = "Chat completion with Meta Muse (basic text completion)", full = true, code = {
                 """
                     id: chat_completion_meta_muse
@@ -101,8 +130,7 @@ import lombok.experimental.SuperBuilder;
                     """
             }
         )
-    },
-    aliases = "io.kestra.plugin.langchain4j.provider.OpenAI"
+    }, aliases = "io.kestra.plugin.langchain4j.provider.OpenAI"
 )
 public class OpenAI extends OpenAICompliantProvider {
     @Schema(

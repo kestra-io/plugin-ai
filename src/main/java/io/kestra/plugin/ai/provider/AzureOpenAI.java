@@ -1,5 +1,7 @@
 package io.kestra.plugin.ai.provider;
 
+import java.net.InetSocketAddress;
+import java.net.Proxy;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -8,6 +10,7 @@ import java.util.List;
 import org.apache.commons.lang3.StringUtils;
 
 import com.azure.core.credential.TokenCredential;
+import com.azure.core.http.ProxyOptions;
 import com.azure.identity.ClientSecretCredentialBuilder;
 import com.azure.identity.DefaultAzureCredentialBuilder;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
@@ -165,6 +168,11 @@ public class AzureOpenAI extends ModelProvider {
             .maxCompletionTokens(runContext.render(configuration.getMaxToken()).as(Integer.class).orElse(null))
             .timeout(timeout);
 
+        var rProxyOptions = proxyOptions(runContext);
+        if (rProxyOptions != null) {
+            defaultBuilder.proxyOptions(rProxyOptions);
+        }
+
         if (apiKey != null) {
             return defaultBuilder
                 .apiKey(apiKey)
@@ -185,20 +193,20 @@ public class AzureOpenAI extends ModelProvider {
         var clientId = runContext.render(this.clientId).as(String.class).orElse(null);
         var clientSecret = runContext.render(this.clientSecret).as(String.class).orElse(null);
 
+        var builder = AzureOpenAiImageModel.builder()
+            .deploymentName(runContext.render(this.getModelName()).as(String.class).orElseThrow())
+            .endpoint(runContext.render(this.getEndpoint()).as(String.class).orElseThrow())
+            .serviceVersion(runContext.render(this.getServiceVersion()).as(String.class).orElse(null));
+
+        var rProxyOptions = proxyOptions(runContext);
+        if (rProxyOptions != null) {
+            builder.proxyOptions(rProxyOptions);
+        }
+
         if (apiKey != null) {
-            return AzureOpenAiImageModel.builder()
-                .apiKey(apiKey)
-                .deploymentName(runContext.render(this.getModelName()).as(String.class).orElseThrow())
-                .endpoint(runContext.render(this.getEndpoint()).as(String.class).orElseThrow())
-                .serviceVersion(runContext.render(this.getServiceVersion()).as(String.class).orElse(null))
-                .build();
+            return builder.apiKey(apiKey).build();
         } else if (tenantId != null && clientId != null && clientSecret != null) {
-            return AzureOpenAiImageModel.builder()
-                .tokenCredential(credentials(runContext, tenantId, clientId, clientSecret))
-                .deploymentName(runContext.render(this.getModelName()).as(String.class).orElseThrow())
-                .endpoint(runContext.render(this.getEndpoint()).as(String.class).orElseThrow())
-                .serviceVersion(runContext.render(this.getServiceVersion()).as(String.class).orElse(null))
-                .build();
+            return builder.tokenCredential(credentials(runContext, tenantId, clientId, clientSecret)).build();
         } else {
             throw new IllegalArgumentException("You need to set an API Key or a tenantId, clientId and clientSecret");
         }
@@ -211,35 +219,56 @@ public class AzureOpenAI extends ModelProvider {
         var clientId = runContext.render(this.clientId).as(String.class).orElse(null);
         var clientSecret = runContext.render(this.clientSecret).as(String.class).orElse(null);
 
-        if (apiKey != null) {
-            return AzureOpenAiEmbeddingModel.builder()
-                .apiKey(apiKey)
-                .deploymentName(runContext.render(this.getModelName()).as(String.class).orElseThrow())
-                .endpoint(runContext.render(this.getEndpoint()).as(String.class).orElseThrow())
-                .serviceVersion(runContext.render(this.getServiceVersion()).as(String.class).orElse(null))
-                .build();
-        } else {
-            return AzureOpenAiEmbeddingModel.builder()
-                .tokenCredential(credentials(runContext, tenantId, clientId, clientSecret))
-                .deploymentName(runContext.render(this.getModelName()).as(String.class).orElseThrow())
-                .endpoint(runContext.render(this.getEndpoint()).as(String.class).orElseThrow())
-                .serviceVersion(runContext.render(this.getServiceVersion()).as(String.class).orElse(null))
-                .build();
+        var builder = AzureOpenAiEmbeddingModel.builder()
+            .deploymentName(runContext.render(this.getModelName()).as(String.class).orElseThrow())
+            .endpoint(runContext.render(this.getEndpoint()).as(String.class).orElseThrow())
+            .serviceVersion(runContext.render(this.getServiceVersion()).as(String.class).orElse(null));
+
+        var rProxyOptions = proxyOptions(runContext);
+        if (rProxyOptions != null) {
+            builder.proxyOptions(rProxyOptions);
         }
+
+        if (apiKey != null) {
+            return builder.apiKey(apiKey).build();
+        }
+        return builder.tokenCredential(credentials(runContext, tenantId, clientId, clientSecret)).build();
     }
 
-    private TokenCredential credentials(RunContext runContext, String tenantId, String clientId, String clientSecret) {
+    private ProxyOptions proxyOptions(RunContext runContext) throws IllegalVariableEvaluationException {
+        var rProxy = renderProxy(runContext);
+        if (rProxy == null) {
+            return null;
+        }
+
+        var type = rProxy.type() == Proxy.Type.SOCKS ? ProxyOptions.Type.SOCKS5 : ProxyOptions.Type.HTTP;
+        var options = new ProxyOptions(type, new InetSocketAddress(rProxy.host(), rProxy.port()));
+        if (rProxy.hasCredentials()) {
+            options.setCredentials(rProxy.username(), rProxy.password());
+        }
+        return options;
+    }
+
+    private TokenCredential credentials(RunContext runContext, String tenantId, String clientId, String clientSecret) throws IllegalVariableEvaluationException {
+        var rProxyOptions = proxyOptions(runContext);
 
         if (StringUtils.isNotBlank(tenantId) && StringUtils.isNotBlank(clientId) && StringUtils.isNotBlank(clientSecret)) {
             runContext.logger().info("Authentication is using Client Secret Credentials");
-            return new ClientSecretCredentialBuilder()
+            var builder = new ClientSecretCredentialBuilder()
                 .clientId(clientId)
                 .tenantId(tenantId)
-                .clientSecret(clientSecret)
-                .build();
+                .clientSecret(clientSecret);
+            if (rProxyOptions != null) {
+                builder.proxyOptions(rProxyOptions);
+            }
+            return builder.build();
         }
 
         runContext.logger().info("Authentication is using Default Azure Credentials");
-        return new DefaultAzureCredentialBuilder().tenantId(tenantId).build();
+        var builder = new DefaultAzureCredentialBuilder().tenantId(tenantId);
+        if (rProxyOptions != null) {
+            builder.proxyOptions(rProxyOptions);
+        }
+        return builder.build();
     }
 }
