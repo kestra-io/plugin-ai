@@ -245,7 +245,7 @@ public class JSONStructuredExtraction extends Task implements RunnableTask<JSONS
         // Input guardrail check
         String inputViolation = GuardrailsEvaluator.checkInput(guardrails, rPrompt, runContext);
         if (inputViolation != null) {
-            return buildGuardrailViolationOutput(logger, "Input guardrail violated: {}", inputViolation, "Input guardrail: ", AIUtils.modelName(runContext, provider, null));
+            return buildGuardrailViolationOutput(logger, "Input", inputViolation, AIUtils.modelName(runContext, provider, null), null, null);
         }
 
         ResponseFormat responseFormat = ResponseFormat.builder()
@@ -279,14 +279,15 @@ public class JSONStructuredExtraction extends Task implements RunnableTask<JSONS
         ChatResponse answer = model.chat(chatRequest);
         logger.debug("Generated Structured Extraction: {}", answer.aiMessage().text());
 
+        // The model call is billed whether or not the output guardrail rejects the response
+        var tokenUsage = TokenUsage.from(answer.tokenUsage());
+        AIUtils.sendMetrics(runContext, tokenUsage);
+
         // Output guardrail check
         String outputViolation = GuardrailsEvaluator.checkOutput(guardrails, answer, runContext);
         if (outputViolation != null) {
-            return buildGuardrailViolationOutput(logger, "Output guardrail violated: {}", outputViolation, "Output guardrail: ", AIUtils.modelName(runContext, provider, answer.modelName()));
+            return buildGuardrailViolationOutput(logger, "Output", outputViolation, AIUtils.modelName(runContext, provider, answer.modelName()), tokenUsage, answer.finishReason());
         }
-
-        TokenUsage tokenUsage = TokenUsage.from(answer.tokenUsage());
-        AIUtils.sendMetrics(runContext, tokenUsage);
 
         return Output.builder()
             .schemaName(rSchemaName)
@@ -297,12 +298,14 @@ public class JSONStructuredExtraction extends Task implements RunnableTask<JSONS
             .build();
     }
 
-    private static Output buildGuardrailViolationOutput(Logger logger, String s, String outputViolation, String x, String modelName) {
-        logger.warn(s, outputViolation);
+    private static Output buildGuardrailViolationOutput(Logger logger, String stage, String violation, String modelName, TokenUsage tokenUsage, FinishReason finishReason) {
+        logger.warn("{} guardrail violated: {}", stage, violation);
         return Output.builder()
             .modelName(modelName)
+            .tokenUsage(tokenUsage)
+            .finishReason(finishReason)
             .guardrailViolated(true)
-            .guardrailViolationMessage(x + outputViolation)
+            .guardrailViolationMessage("%s guardrail: %s".formatted(stage, violation))
             .build();
     }
 
