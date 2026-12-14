@@ -374,7 +374,7 @@ public class KestraFlow extends ToolProvider {
 
     private static IllegalArgumentException noAuthentication() {
         return new IllegalArgumentException(
-            "No Kestra API credentials found for this task. Set the `auth` property of the task, or set default SDK credentials on the namespace or the tenant (Enterprise Edition) or with the `kestra.tasks.sdk.authentication` configuration properties. To call a Kestra API that requires no authentication, set `auth.auto` to false. See https://kestra.io/docs/configuration/sdk-credentials"
+            "No Kestra API credentials found for this tool. Set the `auth` property of the tool, or set default SDK credentials on the namespace or the tenant (Enterprise Edition) or with the `kestra.tasks.sdk.authentication` configuration properties. To call a Kestra API that requires no authentication, set `auth.auto` to false. See https://kestra.io/docs/configuration/sdk-credentials"
         );
     }
 
