@@ -89,7 +89,7 @@ class OutputGuardrailTokenUsageTest {
     }
 
     private static Ollama fixedResponseProvider(String text) {
-        ChatModel model = new ChatModel() {
+        var model = new ChatModel() {
             @Override
             public ChatResponse doChat(ChatRequest request) {
                 return ChatResponse.builder()
