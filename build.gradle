@@ -157,10 +157,10 @@ dependencies {
     // in-process ONNX embeddings (OnnxBertBiEncoder); brings onnxruntime + DJL tokenizers natives
     implementation "dev.langchain4j:langchain4j-embeddings:${langchain4jBetaVersion}"
 
-    // Security: Jackson 3 resolves at 3.0.0 (runtime) and 3.1.4 (tests); force the patched release
+    // Security: Jackson 3 resolves at 3.0.0 (runtime) and 3.1.4 (tests); force the patched release (>= 3.2.3)
     constraints {
-        implementation('tools.jackson.core:jackson-databind') { version { strictly '3.1.7' } }
-        implementation('tools.jackson.core:jackson-core') { version { strictly '3.1.7' } }
+        implementation('tools.jackson.core:jackson-databind') { version { strictly '3.2.4' } }
+        implementation('tools.jackson.core:jackson-core') { version { strictly '3.2.4' } }
     }
 
     implementation "com.azure:azure-identity" // For Azure OpenAI
