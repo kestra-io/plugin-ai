@@ -342,3 +342,11 @@ if (file('ui').exists()) {
     shadowJar.dependsOn 'buildUI'
     tasks.named('check').configure { dependsOn 'testUI' }
 }
+
+configurations.configureEach {
+    resolutionStrategy.eachDependency { details ->
+        if (details.requested.group == 'tools.jackson.core') {
+            details.useVersion '3.2.4'
+        }
+    }
+}
