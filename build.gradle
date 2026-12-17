@@ -19,6 +19,9 @@ def isBuildSnapshot = version.toString().endsWith("-SNAPSHOT")
 
 def langchain4jVersion = "1.19.0"
 def langchain4jBetaVersion = "1.13.0-beta23"
+// SEC-2124 / SEC-2123 (CVE-2026-55405, SQL injection via metadata filters): pgvector and mariadb need >= 1.16.3-beta26.
+// The other beta modules stay on 1.13.0-beta23 (langchain4j-mcp 1.13.0-beta23 is the last release with HttpMcpTransport).
+def langchain4jSqlStoreVersion = "1.19.0-beta29"
 
 repositories {
     mavenLocal()
@@ -80,7 +83,7 @@ dependencies {
     implementation "dev.langchain4j:langchain4j-workers-ai:${langchain4jBetaVersion}"
     implementation "dev.langchain4j:langchain4j-local-ai:${langchain4jBetaVersion}"
     implementation "dev.langchain4j:langchain4j-community-oci-genai:${langchain4jBetaVersion}"
-    implementation "dev.langchain4j:langchain4j-mariadb:${langchain4jBetaVersion}"
+    implementation "dev.langchain4j:langchain4j-mariadb:${langchain4jSqlStoreVersion}"
     implementation "dev.langchain4j:langchain4j-tablestore:${langchain4jBetaVersion}"
     implementation "dev.langchain4j:langchain4j-community-dashscope:${langchain4jBetaVersion}"
     implementation "dev.langchain4j:langchain4j-community-zhipu-ai:${langchain4jBetaVersion}"
@@ -97,7 +100,7 @@ dependencies {
     implementation "dev.langchain4j:langchain4j-mongodb-atlas:${langchain4jBetaVersion}"
     implementation "dev.langchain4j:langchain4j-milvus:${langchain4jBetaVersion}"
     implementation "dev.langchain4j:langchain4j-pinecone:${langchain4jBetaVersion}"
-    implementation "dev.langchain4j:langchain4j-pgvector:${langchain4jBetaVersion}"
+    implementation "dev.langchain4j:langchain4j-pgvector:${langchain4jSqlStoreVersion}"
     implementation "dev.langchain4j:langchain4j-community-redis:${langchain4jBetaVersion}"
     implementation "dev.langchain4j:langchain4j-qdrant:${langchain4jBetaVersion}"
     implementation "dev.langchain4j:langchain4j-weaviate:${langchain4jBetaVersion}"
