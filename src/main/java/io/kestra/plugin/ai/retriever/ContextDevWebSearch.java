@@ -3,12 +3,14 @@ package io.kestra.plugin.ai.retriever;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 
 import io.kestra.core.exceptions.IllegalVariableEvaluationException;
+import io.kestra.core.http.client.configurations.ProxyConfiguration;
 import io.kestra.core.models.annotations.Example;
 import io.kestra.core.models.annotations.Plugin;
 import io.kestra.core.models.annotations.PluginProperty;
 import io.kestra.core.models.property.Property;
 import io.kestra.core.runners.RunContext;
 import io.kestra.plugin.ai.domain.ContentRetrieverProvider;
+import io.kestra.plugin.ai.http.ProxySettings;
 import io.kestra.plugin.ai.tool.internal.ContextWebSearchEngine;
 
 import dev.langchain4j.rag.content.retriever.ContentRetriever;
@@ -82,6 +84,15 @@ public class ContextDevWebSearch extends ContentRetrieverProvider {
     @PluginProperty(group = "processing")
     private Property<@Min(1) @Max(100) Integer> maxResults = Property.ofValue(3);
 
+    @Schema(
+        title = "Proxy configuration",
+        description = ProxySettings.DESCRIPTION,
+        example = ProxySettings.EXAMPLE
+    )
+    @PluginProperty(group = "connection")
+    @ToString.Exclude
+    private ProxyConfiguration proxy;
+
     @Override
     public ContentRetriever contentRetriever(RunContext runContext) throws IllegalVariableEvaluationException {
         var rMaxResults = runContext.render(maxResults).as(Integer.class).orElse(3);
@@ -90,6 +101,6 @@ public class ContextDevWebSearch extends ContentRetrieverProvider {
     }
 
     ContextWebSearchEngine createEngine(RunContext runContext, String apiKey, int maxResults) {
-        return new ContextWebSearchEngine(runContext, apiKey, maxResults);
+        return new ContextWebSearchEngine(runContext, apiKey, maxResults, proxy);
     }
 }

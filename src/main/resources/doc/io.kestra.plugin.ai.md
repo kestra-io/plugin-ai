@@ -20,7 +20,7 @@ Store secrets in [secrets](https://kestra.io/docs/concepts/secret) and set conne
 
 ### Proxy
 
-Set `proxy` (`type`, `address`, `port`, and optionally `username` and `password`) on a provider, or on the Chroma and Elasticsearch embedding stores, the Tavily and Firecrawl web searches, and `langdock.ListModels`, to route its requests through a proxy. `type` defaults to `DIRECT`, which means no proxy: set it to `HTTP`. Basic proxy authentication works for HTTP proxies, also for HTTPS targets. Store the password as a secret.
+Set `proxy` (`type`, `address`, `port`, and optionally `username` and `password`) on a provider, or on the Chroma and Elasticsearch embedding stores, the Tavily, Context.dev and Firecrawl web searches, and `langdock.ListModels`, to route its requests through a proxy. `type` defaults to `DIRECT`, which means no proxy: set it to `HTTP`. Basic proxy authentication works for HTTP proxies, also for HTTPS targets. Store the password as a secret.
 
 `SOCKS` is accepted only without credentials, and not at all by `AmazonBedrock`, `GoogleVertexAI`, `OciGenAI`, `WatsonxAI` and the Elasticsearch store, which take HTTP proxies only. `WatsonxAI` also rejects `username` and `password`: use an HTTP proxy without credentials.
 

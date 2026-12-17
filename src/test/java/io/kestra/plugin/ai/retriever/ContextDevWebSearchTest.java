@@ -63,7 +63,7 @@ class ContextDevWebSearchTest {
                 builder.maxResults(limit);
             }
             var configured = builder.build();
-            var provider = new ContextDevWebSearch(configured.getApiKey(), configured.getMaxResults()) {
+            var provider = new ContextDevWebSearch(configured.getApiKey(), configured.getMaxResults(), null) {
                 @Override
                 ContextWebSearchEngine createEngine(RunContext context, String apiKey, int maxResults) {
                     return ContextWebSearchTestEngine.create(context, apiKey, maxResults, URI.create(server.baseUrl() + "/v1/web/search"));

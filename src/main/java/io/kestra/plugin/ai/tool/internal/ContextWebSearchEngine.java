@@ -18,6 +18,7 @@ import io.kestra.core.http.HttpRequest;
 import io.kestra.core.http.HttpResponse;
 import io.kestra.core.http.client.HttpClient;
 import io.kestra.core.http.client.configurations.HttpConfiguration;
+import io.kestra.core.http.client.configurations.ProxyConfiguration;
 import io.kestra.core.http.client.configurations.TimeoutConfiguration;
 import io.kestra.core.models.property.Property;
 import io.kestra.core.runners.RunContext;
@@ -36,12 +37,21 @@ public final class ContextWebSearchEngine implements WebSearchEngine {
     private final String apiKey;
     private final int maxResults;
     private final URI endpoint;
+    private final ProxyConfiguration proxy;
 
     public ContextWebSearchEngine(RunContext runContext, String apiKey, int maxResults) {
-        this(runContext, apiKey, maxResults, ENDPOINT);
+        this(runContext, apiKey, maxResults, ENDPOINT, null);
+    }
+
+    public ContextWebSearchEngine(RunContext runContext, String apiKey, int maxResults, ProxyConfiguration proxy) {
+        this(runContext, apiKey, maxResults, ENDPOINT, proxy);
     }
 
     ContextWebSearchEngine(RunContext runContext, String apiKey, int maxResults, URI endpoint) {
+        this(runContext, apiKey, maxResults, endpoint, null);
+    }
+
+    private ContextWebSearchEngine(RunContext runContext, String apiKey, int maxResults, URI endpoint, ProxyConfiguration proxy) {
         if (apiKey == null || apiKey.isBlank() || apiKey.chars().anyMatch(value -> value < 33 || value > 126)) {
             throw new IllegalArgumentException("`apiKey` must be a valid Context.dev API key stored as a Kestra secret.");
         }
@@ -52,6 +62,7 @@ public final class ContextWebSearchEngine implements WebSearchEngine {
         this.apiKey = apiKey;
         this.maxResults = maxResults;
         this.endpoint = endpoint;
+        this.proxy = proxy;
     }
 
     @Override
@@ -86,6 +97,7 @@ public final class ContextWebSearchEngine implements WebSearchEngine {
                 .runContext(runContext)
                 .configuration(
                     HttpConfiguration.builder()
+                        .proxy(proxy)
                         .followRedirects(Property.ofValue(false))
                         .allowFailed(Property.ofValue(true))
                         .timeout(

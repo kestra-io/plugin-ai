@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -36,7 +37,6 @@ import io.kestra.plugin.ai.provider.WatsonxAI;
 import io.kestra.plugin.ai.provider.ZhiPuAI;
 
 import jakarta.inject.Inject;
-import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
@@ -83,6 +83,47 @@ class ProviderProxyTest {
     @AfterEach
     void tearDown() throws Exception {
         proxy.close();
+    }
+
+    @Test
+    void contextTool_shouldSendItsRequestsThroughAuthenticatedProxy() throws Exception {
+        try (var refusingProxy = new AuthenticatingProxy(USERNAME, PASSWORD, true)) {
+            var provider = JacksonMapper.ofYaml().readValue(contextYaml("tool", refusingProxy.port()), io.kestra.plugin.ai.tool.ContextDevWebSearch.class);
+            var tools = provider.tool(runContextFactory.of(Map.of()), Map.of());
+            assertThatThrownBy(
+                () -> tools.values().iterator().next().execute(
+                    dev.langchain4j.agent.tool.ToolExecutionRequest.builder().name("searchWeb").arguments("{\"arg0\":\"native proxy query\"}").build(), null
+                )
+            ).hasMessageContaining("Context search returned HTTP 502").hasStackTraceContaining("Context search returned HTTP 502")
+                .satisfies(e -> assertThat(e.toString()).doesNotContain(PASSWORD, USERNAME, "context-proxy-key"));
+            assertThat(refusingProxy.challenges()).isPositive();
+            assertThat(refusingProxy.authenticatedRequests()).contains("CONNECT api.context.dev:443");
+        }
+    }
+
+    @Test
+    void contextRetriever_shouldSendItsRequestsThroughAuthenticatedProxy() throws Exception {
+        try (var refusingProxy = new AuthenticatingProxy(USERNAME, PASSWORD, true)) {
+            var provider = JacksonMapper.ofYaml().readValue(contextYaml("retriever", refusingProxy.port()), io.kestra.plugin.ai.retriever.ContextDevWebSearch.class);
+            var retriever = provider.contentRetriever(runContextFactory.of(Map.of()));
+            assertThatThrownBy(() -> retriever.retrieve(dev.langchain4j.rag.query.Query.from("native proxy query")))
+                .hasMessageContaining("Context search returned HTTP 502").satisfies(e -> assertThat(e.toString()).doesNotContain(PASSWORD, USERNAME, "context-proxy-key"));
+            assertThat(refusingProxy.challenges()).isPositive();
+            assertThat(refusingProxy.authenticatedRequests()).contains("CONNECT api.context.dev:443");
+        }
+    }
+
+    private String contextYaml(String kind, int port) {
+        return """
+            type: io.kestra.plugin.ai.%s.ContextDevWebSearch
+            apiKey: context-proxy-key
+            proxy:
+              type: HTTP
+              address: 127.0.0.1
+              port: %d
+              username: proxy-user
+              password: proxy-secret
+            """.formatted(kind, port);
     }
 
     @Test
