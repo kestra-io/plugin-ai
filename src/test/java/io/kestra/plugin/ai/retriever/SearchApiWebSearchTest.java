@@ -1,6 +1,7 @@
 package io.kestra.plugin.ai.retriever;
 
 import java.util.Map;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
@@ -11,6 +12,8 @@ import io.kestra.core.runners.RunContextFactory;
 import io.kestra.plugin.ai.domain.SearchApiEngine;
 
 import dev.langchain4j.rag.content.retriever.ContentRetriever;
+import dev.langchain4j.rag.content.Content;
+import dev.langchain4j.rag.query.Query;
 import jakarta.inject.Inject;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -80,5 +83,29 @@ class SearchApiWebSearchTest {
             .build();
 
         assertThat(retriever.contentRetriever(runContext)).isNotNull();
+    }
+
+        @Test
+    void limitResults_givenMoreResultsThanMaxResults_returnsOnlyMaxResults() {
+        ContentRetriever tenResults = query -> IntStream.rangeClosed(1, 10)
+            .mapToObj(i -> Content.from("result " + i))
+            .toList();
+
+        var limited = SearchApiWebSearch.limitResults(tenResults, 3);
+
+        assertThat(limited.retrieve(Query.from("kestra"))).hasSize(3);
+    }
+
+    @Test
+    void retriever_givenMaxResultsAboveTen_throwsException() throws Exception {
+        var runContext = runContextFactory.of(Map.of("apiKey", "demo"));
+        var retriever = SearchApiWebSearch.builder()
+            .apiKey(Property.ofExpression("{{ apiKey }}"))
+            .maxResults(Property.ofValue(11))
+            .build();
+
+        assertThatThrownBy(() -> retriever.contentRetriever(runContext))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("maxResults must be less than or equal to 10");
     }
 }

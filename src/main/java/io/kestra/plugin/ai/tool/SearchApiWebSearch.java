@@ -62,47 +62,54 @@ import lombok.experimental.SuperBuilder;
 @Schema(title = "Search the web with SearchApi", description = """
     Uses SearchApi to fetch live results for the agent from Google, Google News, Bing, Bing News or Baidu. Requires a SearchApi API key; queries count against your SearchApi quota.""")
 public class SearchApiWebSearch extends ToolProvider {
-  @Schema(title = "SearchApi API Key", description = """
-      SearchApi API key authorizing web-search calls, obtainable from [the SearchApi website](https://www.searchapi.io). Store it as a Kestra secret rather than inline. No default: this property is required.
-      """, example = "{{ secret('SEARCHAPI_API_KEY') }}")
-  @NotNull
-  @PluginProperty(secret = true, group = "connection")
-  private Property<String> apiKey;
 
-  @Schema(title = "Search engine", description = """
-      SearchApi engine to query. Supported values: `GOOGLE`, `GOOGLE_NEWS`, `BING`, `BING_NEWS`, `BAIDU`. Defaults to `GOOGLE`.
-      """, example = "GOOGLE")
-  @NotNull
-  @Builder.Default
-  @PluginProperty(group = "main")
-  private Property<SearchApiEngine> engine = Property.ofValue(SearchApiEngine.GOOGLE);
+    @Schema(title = "SearchApi API Key", description = """
+        SearchApi API key authorizing web-search calls, obtainable from [the SearchApi website](https://www.searchapi.io). Store it as a Kestra secret rather than inline. No default: this property is required.
+        """, example = "{{ secret('SEARCHAPI_API_KEY') }}")
+    @NotNull
+    @PluginProperty(secret = true, group = "connection")
+    private Property<String> apiKey;
 
-  @Schema(title = "Search parameters", description = """
-      Optional SearchApi parameters passed to the selected search engine, such as language (`hl`), country (`gl`) or location. Supported parameters depend on the selected engine.
-      """, example = "{hl: \"en\", gl: \"us\"}")
-  @PluginProperty(group = "advanced")
-  private Property<Map<String, Object>> parameters;
+    @Schema(title = "Search engine", description = """
+        SearchApi engine to query. Supported values: `GOOGLE`, `GOOGLE_NEWS`, `BING`, `BING_NEWS`, `BAIDU`. Defaults to `GOOGLE`.
+        """, example = "GOOGLE")
+    @NotNull
+    @Builder.Default
+    @PluginProperty(group = "main")
+    private Property<SearchApiEngine> engine = Property.ofValue(SearchApiEngine.GOOGLE);
 
-  @Override
-  public Map<ToolSpecification, ToolExecutor> tool(RunContext runContext, Map<String, Object> additionalVariables)
-      throws IllegalVariableEvaluationException {
-    var searchEngine = SearchApiWebSearchEngine.builder()
-        .apiKey(runContext.render(this.apiKey).as(String.class, additionalVariables)
-            .orElseThrow(() -> new IllegalArgumentException(
-                "SearchApi apiKey rendered to an empty value, check the secret it references")))
-        .engine(
-            runContext.render(this.engine)
-                .as(SearchApiEngine.class, additionalVariables)
-                .orElse(SearchApiEngine.GOOGLE)
-                .getValue())
-        .optionalParameters(
-            this.parameters == null
-                ? Map.of()
-                : runContext.render(this.parameters)
-                    .asMap(String.class, Object.class,
-                        additionalVariables))
-        .build();
+    @Schema(title = "Search parameters", description = """
+        Optional SearchApi parameters passed to the selected search engine, such as language (`hl`), country (`gl`) or location. Supported parameters depend on the selected engine.
+        """, example = "{hl: \"en\", gl: \"us\"}")
+    @PluginProperty(group = "advanced")
+    private Property<Map<String, Object>> parameters;
 
-    return extract(new WebSearchTool(searchEngine));
-  }
+    @Override
+    public Map<ToolSpecification, ToolExecutor> tool(RunContext runContext, Map<String, Object> additionalVariables)
+        throws IllegalVariableEvaluationException {
+        var searchEngine = SearchApiWebSearchEngine.builder()
+            .apiKey(
+                runContext.render(this.apiKey).as(String.class, additionalVariables)
+                    .orElseThrow(
+                        () -> new IllegalArgumentException(
+                            "SearchApi apiKey rendered to an empty value, check the secret it references"
+                        )
+                    )
+            )
+            .engine(
+                runContext.render(this.engine)
+                    .as(SearchApiEngine.class, additionalVariables)
+                    .orElse(SearchApiEngine.GOOGLE)
+                    .getValue()
+            )
+            .optionalParameters(
+                this.parameters == null
+                    ? Map.of()
+                    : runContext.render(this.parameters)
+                        .asMap(String.class, Object.class, additionalVariables)
+            )
+            .build();
+
+        return extract(new WebSearchTool(searchEngine));
+    }
 }
