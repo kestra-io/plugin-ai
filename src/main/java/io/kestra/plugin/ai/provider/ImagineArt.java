@@ -1,21 +1,23 @@
 package io.kestra.plugin.ai.provider;
 
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 
-import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 
 import io.kestra.core.exceptions.IllegalVariableEvaluationException;
+import io.kestra.core.http.HttpRequest;
+import io.kestra.core.http.client.HttpClient;
+import io.kestra.core.http.client.HttpClientResponseException;
+import io.kestra.core.http.client.configurations.HttpConfiguration;
+import io.kestra.core.http.client.configurations.ProxyConfiguration;
+import io.kestra.core.http.client.configurations.TimeoutConfiguration;
 import io.kestra.core.models.annotations.Example;
 import io.kestra.core.models.annotations.Plugin;
 import io.kestra.core.models.annotations.PluginProperty;
@@ -47,9 +49,10 @@ import lombok.experimental.SuperBuilder;
     title = "Use ImagineArt image models",
     description = """
         Connects to the ImagineArt API for image generation, for use with the ImageGeneration task.
-        Generation is asynchronous: the provider submits the prompt and polls until the image is ready.
-        Chat and embeddings are not supported. The returned image URL is signed and temporary, so
-        download it in a downstream task if you need to keep it.
+        `modelName` defaults to `imagineart-2.0`. Generation is asynchronous: the provider submits
+        the prompt, then polls the generation status every 3 seconds and fails the task after
+        10 minutes. Chat and embeddings are not supported. The returned image URL is signed and
+        temporary, so download it in a downstream task if you need to keep it.
         """
 )
 @Plugin(
@@ -80,16 +83,21 @@ public class ImagineArt extends ModelProvider {
 
     @Schema(
         title = "API Key",
-        description = "ImagineArt API key used to authenticate requests. Store it as a Kestra secret rather than inline. No default: this property is required.",
+        description = """
+            ImagineArt API key used to authenticate requests. Store it as a Kestra secret rather
+            than inline. No default: this property is required.
+            """,
         example = "{{ secret('IMAGINE_API_KEY') }}"
     )
     @NotNull
-    @PluginProperty(secret = true, group = "main")
+    @PluginProperty(secret = true, group = "connection")
     private Property<String> apiKey;
 
     @Schema(
         title = "API base URL",
-        description = "Base URL of the ImagineArt API. Defaults to `https://api.imagine.art/v1`.",
+        description = """
+            Base URL of the ImagineArt API. Defaults to `https://api.imagine.art/v1`.
+            """,
         example = "https://api.imagine.art/v1"
     )
     @NotNull
@@ -129,9 +137,16 @@ public class ImagineArt extends ModelProvider {
 
     @Override
     public ImageModel imageModel(RunContext runContext) throws IllegalVariableEvaluationException {
-        rejectProxy(runContext, "ImagineArt", "the underlying client cannot route requests through a proxy.");
+        if (getClientPem() != null || getCaPem() != null) {
+            throw new IllegalArgumentException(
+                "ImagineArt provider does not support `clientPem`/`caPem`; remove them instead of expecting a custom CA or mTLS connection."
+            );
+        }
         return new ImagineArtImageModel(
-            runContext.render(this.apiKey).as(String.class).orElseThrow(),
+            runContext,
+            getProxy(),
+            runContext.render(this.apiKey).as(String.class)
+                .orElseThrow(() -> new IllegalArgumentException("`apiKey` is required for the ImagineArt provider")),
             stripTrailingSlash(runContext.render(this.baseUrl).as(String.class).orElse(BASE_URL)),
             runContext.render(this.getModelName()).as(String.class).orElse(DEFAULT_MODEL),
             runContext.render(this.aspectRatio).as(String.class).orElse(null)
@@ -146,18 +161,19 @@ public class ImagineArt extends ModelProvider {
         private static final ObjectMapper MAPPER = JacksonMapper.ofJson();
         private static final Duration POLL_INTERVAL = Duration.ofSeconds(3);
         private static final Duration TIMEOUT = Duration.ofMinutes(10);
-        private static final Set<String> DONE = Set.of("completed", "complete", "succeeded", "success", "done");
-        private static final Set<String> FAILED = Set.of("failed", "error", "cancelled", "canceled");
 
+        private final RunContext runContext;
+        private final ProxyConfiguration proxy;
         private final String apiKey;
         private final String baseUrl;
         private final String modelName;
         private final String aspectRatio;
-        private final HttpClient httpClient = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(30))
-            .build();
 
-        ImagineArtImageModel(String apiKey, String baseUrl, String modelName, String aspectRatio) {
+        ImagineArtImageModel(
+            RunContext runContext, ProxyConfiguration proxy, String apiKey, String baseUrl, String modelName, String aspectRatio
+        ) {
+            this.runContext = runContext;
+            this.proxy = proxy;
             this.apiKey = apiKey;
             this.baseUrl = baseUrl;
             this.modelName = modelName;
@@ -166,134 +182,118 @@ public class ImagineArt extends ModelProvider {
 
         @Override
         public Response<Image> generate(String prompt) {
-            var payload = new LinkedHashMap<String, Object>();
-            payload.put("model", modelName);
-            payload.put("prompt", prompt);
+            var input = new LinkedHashMap<String, Object>();
+            input.put("prompt", prompt);
             if (aspectRatio != null && !aspectRatio.isBlank()) {
-                payload.put("aspect_ratio", aspectRatio);
+                input.put("aspect_ratio", aspectRatio);
             }
+            var payload = Map.of("model", modelName, "input", input);
 
-            var created = unwrap(request("POST", "/image/generate", payload));
-            var id = asString(created.get("id"));
-            if (id == null) {
-                id = asString(created.get("generation_id"));
-            }
-            if (id == null) {
-                throw new IllegalStateException("ImagineArt did not return a generation id: " + truncate(created));
-            }
+            try (var httpClient = httpClient()) {
+                var created = request(httpClient, "POST", "/image/generate", payload);
+                var id = created.id();
+                if (id == null || id.isBlank()) {
+                    throw new IllegalStateException("ImagineArt did not return a generation id");
+                }
 
-            var deadline = System.nanoTime() + TIMEOUT.toNanos();
-            while (true) {
-                var generation = unwrap(request("GET", "/generations/" + id + "/status", null));
-                var status = asString(generation.get("status"));
-                var normalized = status == null ? "" : status.toLowerCase(Locale.ROOT);
-                if (DONE.contains(normalized)) {
-                    var url = firstOutputUrl(generation);
-                    if (url == null) {
-                        throw new IllegalStateException(
-                            "ImagineArt generation " + id + " completed without an output image URL: " + truncate(generation)
+                var deadline = System.nanoTime() + TIMEOUT.toNanos();
+                while (true) {
+                    var generation = request(httpClient, "GET", "/generations/" + id + "/status", null);
+                    switch (generation.status() == null ? "" : generation.status()) {
+                        case "completed" -> {
+                            var url = generation.firstImageUrl();
+                            if (url == null) {
+                                throw new IllegalStateException(
+                                    "ImagineArt generation " + id + " completed without an output image URL"
+                                );
+                            }
+                            return Response.from(Image.builder().url(URI.create(url)).build());
+                        }
+                        case "failed" -> throw new IllegalStateException(
+                            "ImagineArt generation " + id + " failed"
+                                + (generation.error() == null ? "" : ": " + truncate(generation.error()))
+                        );
+                        case "pending", "processing" -> {
+                            if (System.nanoTime() > deadline) {
+                                throw new IllegalStateException(
+                                    "Timed out after " + TIMEOUT.toMinutes()
+                                        + " minutes waiting for ImagineArt generation " + id
+                                        + " (last status: " + generation.status() + ")"
+                                );
+                            }
+                            sleep();
+                        }
+                        default -> throw new IllegalStateException(
+                            "ImagineArt generation " + id + " returned unexpected status: " + generation.status()
                         );
                     }
-                    return Response.from(Image.builder().url(URI.create(url)).build());
                 }
-                if (FAILED.contains(normalized)) {
-                    throw new IllegalStateException(
-                        "ImagineArt generation " + id + " " + normalized + ": " + truncate(generation)
-                    );
-                }
-                if (System.nanoTime() > deadline) {
-                    throw new IllegalStateException(
-                        "Timed out after " + TIMEOUT.toMinutes() + " minutes waiting for ImagineArt generation " + id
-                            + " (last status: " + status + ")"
-                    );
-                }
-                sleep();
+            } catch (IllegalStateException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new IllegalStateException("Failed to call the ImagineArt API", e);
             }
         }
 
-        private Map<String, Object> request(String method, String path, Map<String, Object> payload) {
+        private HttpClient httpClient() {
+            return HttpClient.builder()
+                .runContext(runContext)
+                .configuration(
+                    HttpConfiguration.builder()
+                        .timeout(
+                            TimeoutConfiguration.builder()
+                                .connectTimeout(Property.ofValue(Duration.ofSeconds(30)))
+                                .readIdleTimeout(Property.ofValue(Duration.ofSeconds(60)))
+                                .build()
+                        )
+                        .proxy(proxy)
+                        .build()
+                )
+                .build();
+        }
+
+        private Generation request(HttpClient httpClient, String method, String path, Map<String, Object> payload) {
             try {
-                var builder = HttpRequest.newBuilder()
+                var builder = HttpRequest.builder()
+                    .method(method)
                     .uri(URI.create(baseUrl + path))
-                    .timeout(Duration.ofSeconds(60))
-                    .header("Authorization", "Bearer " + apiKey)
-                    .header("Accept", "application/json");
-                if (payload == null) {
-                    builder.GET();
-                } else {
-                    builder.header("Content-Type", "application/json")
-                        .method(method, HttpRequest.BodyPublishers.ofString(MAPPER.writeValueAsString(payload)));
+                    .addHeader("Authorization", "Bearer " + apiKey)
+                    .addHeader("Accept", "application/json");
+                if (payload != null) {
+                    builder.body(HttpRequest.JsonRequestBody.of(payload));
                 }
-                var response = httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
-                if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                var response = httpClient.request(builder.build(), String.class);
+                var envelope = MAPPER.readValue(response.getBody(), Envelope.class);
+                if (envelope == null || envelope.data() == null) {
                     throw new IllegalStateException(
-                        "ImagineArt API " + method + " " + path + " failed with HTTP " + response.statusCode()
-                            + ": " + truncate(response.body())
+                        "ImagineArt API " + method + " " + path + " returned no generation data: "
+                            + truncate(response.getBody())
                     );
                 }
-                return MAPPER.readValue(response.body(), new TypeReference<Map<String, Object>>() {
-                });
+                return envelope.data();
+            } catch (HttpClientResponseException e) {
+                throw new IllegalStateException(
+                    "ImagineArt API " + method + " " + path + " failed with HTTP "
+                        + e.getResponse().getStatus().getCode() + ": " + truncate(rawBody(e)),
+                    e
+                );
             } catch (IllegalStateException e) {
                 throw e;
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new IllegalStateException("Interrupted while calling the ImagineArt API", e);
             } catch (Exception e) {
                 throw new IllegalStateException("Failed to call the ImagineArt API (" + method + " " + path + ")", e);
             }
         }
 
-        @SuppressWarnings("unchecked")
-        private static Map<String, Object> unwrap(Map<String, Object> body) {
-            // The API wraps payloads in {status: "success", data: {...}}; some responses are bare.
-            if (
-                body.get("data") instanceof Map<?, ?> data
-                    && (data.containsKey("id") || data.containsKey("generation_id") || data.containsKey("outputs"))
-            ) {
-                return (Map<String, Object>) data;
-            }
-            return body;
+        private static String rawBody(HttpClientResponseException e) {
+            var body = e.getResponse().getBody();
+            return switch (body) {
+                case null -> "";
+                case byte[] bytes -> new String(bytes, StandardCharsets.UTF_8);
+                default -> String.valueOf(body);
+            };
         }
 
-        private static String firstOutputUrl(Map<String, Object> generation) {
-            for (var key : List.of("outputs", "output", "result")) {
-                var url = urlFrom(generation.get(key));
-                if (url != null) {
-                    return url;
-                }
-            }
-            return null;
-        }
-
-        private static String urlFrom(Object value) {
-            if (value instanceof String text && (text.startsWith("https://") || text.startsWith("http://"))) {
-                return text;
-            }
-            if (value instanceof List<?> list) {
-                for (var item : list) {
-                    var url = urlFrom(item);
-                    if (url != null) {
-                        return url;
-                    }
-                }
-            }
-            if (value instanceof Map<?, ?> map) {
-                for (var key : List.of("url", "image_url", "imageUrl")) {
-                    var url = urlFrom(map.get(key));
-                    if (url != null) {
-                        return url;
-                    }
-                }
-            }
-            return null;
-        }
-
-        private static String asString(Object value) {
-            return value == null ? null : String.valueOf(value);
-        }
-
-        private static String truncate(Object body) {
-            var text = String.valueOf(body);
+        private static String truncate(String text) {
             return text.length() > 500 ? text.substring(0, 500) : text;
         }
 
@@ -304,6 +304,30 @@ public class ImagineArt extends ModelProvider {
                 Thread.currentThread().interrupt();
                 throw new IllegalStateException("Interrupted while waiting for the ImagineArt generation", e);
             }
+        }
+
+        // Documented envelope: the top-level status describes the HTTP request,
+        // data.status is the generation progress (pending/processing/completed/failed).
+        @JsonIgnoreProperties(ignoreUnknown = true)
+        record Envelope(String status, Generation data) {
+        }
+
+        @JsonIgnoreProperties(ignoreUnknown = true)
+        record Generation(String id, String status, List<Output> images, String error) {
+            String firstImageUrl() {
+                if (images == null) {
+                    return null;
+                }
+                return images.stream()
+                    .map(Output::url)
+                    .filter(url -> url != null && !url.isBlank())
+                    .findFirst()
+                    .orElse(null);
+            }
+        }
+
+        @JsonIgnoreProperties(ignoreUnknown = true)
+        record Output(String url) {
         }
     }
 }
