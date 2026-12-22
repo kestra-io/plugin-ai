@@ -31,7 +31,7 @@ public class ChatConfiguration {
 
     @Schema(
         title = "Top-K",
-        description = "Restricts sampling to the K most likely tokens at each step, typically between 20 and 100. Smaller values reduce randomness, larger values allow more diversity. Not set by default, in which case the provider's own default applies.",
+        description = "Restricts sampling to the K most likely tokens at each step, typically between 20 and 100. Smaller values reduce randomness, larger values allow more diversity. Not set by default, in which case the provider's own default applies. Not supported by Amazon Bedrock: setting it there fails with an error.",
         example = "40"
     )
     @PluginProperty(group = "advanced")
