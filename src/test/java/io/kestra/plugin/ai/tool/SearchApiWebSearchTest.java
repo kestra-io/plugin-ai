@@ -1,4 +1,3 @@
-
 package io.kestra.plugin.ai.tool;
 
 import java.util.Map;

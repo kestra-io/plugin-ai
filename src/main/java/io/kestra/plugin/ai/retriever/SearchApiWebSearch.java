@@ -17,8 +17,8 @@ import dev.langchain4j.rag.content.retriever.ContentRetriever;
 import dev.langchain4j.rag.content.retriever.WebSearchContentRetriever;
 import dev.langchain4j.web.search.searchapi.SearchApiWebSearchEngine;
 import io.swagger.v3.oas.annotations.media.Schema;
-import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -32,7 +32,7 @@ import lombok.experimental.SuperBuilder;
 @AllArgsConstructor
 @JsonDeserialize
 @Schema(title = "Retrieve web results with SearchApi", description = """
-        Uses SearchApi to fetch live web context for RAG from Google, Google News, Bing, Bing News or Baidu. Requires an API key; `engine` defaults to `google` and `maxResults` caps returned snippets and defaults to 3. Requests count against SearchApi quotas.
+        Uses SearchApi to fetch live web context for RAG from Google, Google News, Bing, Bing News or Baidu. Requires an API key; `engine` defaults to `GOOGLE` and `maxResults` caps returned snippets and defaults to 3. Requests count against SearchApi quotas.
         """)
 @Plugin(examples = {
         @Example(full = true, title = "Chat with your data using Retrieval Augmented Generation (RAG) and a SearchApi content retriever. The Chat with RAG retrieves news results from SearchApi and provides a response grounded in data rather than hallucinating.", code = """
@@ -80,7 +80,7 @@ public class SearchApiWebSearch extends ContentRetrieverProvider {
     private Property<SearchApiEngine> engine = Property.ofValue(SearchApiEngine.GOOGLE);
 
     @Schema(title = "Maximum results", description = """
-                Maximum number of results returned by the retriever from a single SearchApi response. Must be between 1 and 10, because one SearchApi page returns about 10 results. Defaults to `3`.
+            Maximum number of results returned by the retriever from a single SearchApi response. Must be between 1 and 10, because one SearchApi page returns about 10 results. Defaults to `3`.
             """, example = "5")
     @NotNull
     @Min(1)
@@ -98,8 +98,8 @@ public class SearchApiWebSearch extends ContentRetrieverProvider {
     @Override
     public ContentRetriever contentRetriever(RunContext runContext) throws IllegalVariableEvaluationException {
         var rMaxResults = runContext.render(this.maxResults)
-                .as(Integer.class)
-                .orElse(3);
+            .as(Integer.class)
+            .orElse(3);
 
         if (rMaxResults < 1) {
             throw new IllegalArgumentException("maxResults must be greater than or equal to 1");
@@ -109,34 +109,34 @@ public class SearchApiWebSearch extends ContentRetrieverProvider {
         }
 
         var searchEngine = SearchApiWebSearchEngine.builder()
-                .apiKey(
-                        runContext.render(this.apiKey).as(String.class)
-                                .orElseThrow(
-                                        () -> new IllegalArgumentException(
-                                                "SearchApi apiKey rendered to an empty value, check the secret it references")))
-                .engine(
-                        runContext.render(this.engine)
-                                .as(SearchApiEngine.class)
-                                .orElse(SearchApiEngine.GOOGLE)
-                                .getValue())
-                .optionalParameters(
-                        this.parameters == null
-                                ? Map.of()
-                                : runContext.render(this.parameters).asMap(String.class, Object.class))
-                .build();
+            .apiKey(
+                runContext.render(this.apiKey).as(String.class)
+                    .orElseThrow(
+                        () -> new IllegalArgumentException(
+                            "SearchApi apiKey rendered to an empty value, check the secret it references")))
+            .engine(
+                runContext.render(this.engine)
+                    .as(SearchApiEngine.class)
+                    .orElse(SearchApiEngine.GOOGLE)
+                    .getValue())
+            .optionalParameters(
+                this.parameters == null
+                    ? Map.of()
+                    : runContext.render(this.parameters).asMap(String.class, Object.class))
+            .build();
 
         var delegate = WebSearchContentRetriever.builder()
-                .webSearchEngine(searchEngine)
-                .maxResults(rMaxResults)
-                .build();
+            .webSearchEngine(searchEngine)
+            .maxResults(rMaxResults)
+            .build();
 
         return limitResults(delegate, rMaxResults);
     }
 
     static ContentRetriever limitResults(ContentRetriever delegate, int limit) {
         return query -> delegate.retrieve(query).stream()
-                .limit(limit)
-                .toList();
+            .limit(limit)
+            .toList();
     }
 
 }

@@ -11,8 +11,8 @@ import io.kestra.core.models.property.Property;
 import io.kestra.core.runners.RunContextFactory;
 import io.kestra.plugin.ai.domain.SearchApiEngine;
 
-import dev.langchain4j.rag.content.retriever.ContentRetriever;
 import dev.langchain4j.rag.content.Content;
+import dev.langchain4j.rag.content.retriever.ContentRetriever;
 import dev.langchain4j.rag.query.Query;
 import jakarta.inject.Inject;
 
@@ -85,7 +85,7 @@ class SearchApiWebSearchTest {
         assertThat(retriever.contentRetriever(runContext)).isNotNull();
     }
 
-        @Test
+    @Test
     void limitResults_givenMoreResultsThanMaxResults_returnsOnlyMaxResults() {
         ContentRetriever tenResults = query -> IntStream.rangeClosed(1, 10)
             .mapToObj(i -> Content.from("result " + i))
