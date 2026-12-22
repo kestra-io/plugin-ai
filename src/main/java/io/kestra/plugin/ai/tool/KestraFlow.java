@@ -374,7 +374,7 @@ public class KestraFlow extends ToolProvider {
 
     private static IllegalArgumentException noAuthentication() {
         return new IllegalArgumentException(
-            "No authentication method provided. Set the `auth` property of the tool, or configure a default one with the `kestra.tasks.sdk.authentication` properties. If this API requires no authentication, set `auth.auto` to false and leave the credentials unset."
+            "No Kestra API credentials found for this tool. Set the `auth` property of the tool, or set default SDK credentials on the namespace or the tenant (Enterprise Edition) or with the `kestra.tasks.sdk.authentication` configuration properties. To call a Kestra API that requires no authentication, set `auth.auto` to false. See https://kestra.io/docs/configuration/sdk-credentials"
         );
     }
 
@@ -405,8 +405,8 @@ public class KestraFlow extends ToolProvider {
     /** A 401 or a 403 from the API is a credentials problem, and reporting it as a missing flow sends the user looking in the wrong place. */
     private static String apiFailureMessage(ApiException e, String namespace, String flowId) {
         return switch (e.getCode()) {
-            case 401 -> "Authentication failed when calling the Kestra API for the flow '%s' in the namespace '%s'. Check the credentials set in the `auth` property of the tool.".formatted(flowId, namespace);
-            case 403 -> "Not authorized to access the flow '%s' in the namespace '%s'. Check the permissions of the credentials set in the `auth` property of the tool.".formatted(flowId, namespace);
+            case 401 -> "Authentication failed when calling the Kestra API for the flow '%s' in the namespace '%s'. Check the credentials set in the `auth` property of the tool, or the default SDK credentials.".formatted(flowId, namespace);
+            case 403 -> "Not authorized to access the flow '%s' in the namespace '%s'. Check the permissions of the credentials set in the `auth` property of the tool, or of the default SDK credentials.".formatted(flowId, namespace);
             case 404 -> "Unable to find the flow '%s' in the namespace '%s'.".formatted(flowId, namespace);
             case 0 -> "The Kestra API could not be reached for the flow '%s' in the namespace '%s': %s".formatted(flowId, namespace, e.getMessage());
             default -> "The Kestra API returned the status %d for the flow '%s' in the namespace '%s': %s".formatted(e.getCode(), flowId, namespace, e.getMessage());
