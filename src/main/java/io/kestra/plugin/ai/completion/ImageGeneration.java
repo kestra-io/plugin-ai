@@ -112,8 +112,7 @@ public class ImageGeneration extends Task implements RunnableTask<ImageGeneratio
     @PluginProperty(group = "main")
     private ModelProvider provider;
 
-    private static final String NO_IMAGE_MESSAGE =
-        "The image provider returned no image URL or data; check that the endpoint returns an image URL or inline Base64 data";
+    private static final String NO_IMAGE_MESSAGE = "The image provider returned no image URL or data; check that the endpoint returns an image URL or inline Base64 data";
 
     @Override
     public ImageGeneration.Output run(RunContext runContext) throws Exception {
@@ -148,7 +147,20 @@ public class ImageGeneration extends Task implements RunnableTask<ImageGeneratio
         } catch (IndexOutOfBoundsException e) {
             // LangChain4j reads the first item of the provider's image list without checking that it is not empty
             throw new IllegalStateException(NO_IMAGE_MESSAGE, e);
+        } catch (RuntimeException e) {
+            if (!isGeminiWithoutImage(e)) {
+                throw e;
+            }
+            throw new IllegalStateException(
+                NO_IMAGE_MESSAGE + ". The model may have answered with text only or blocked the prompt: " + e.getMessage(), e
+            );
         }
+    }
+
+    // LangChain4j's Gemini image model and google-genai only signal an answer without image through these messages
+    private static boolean isGeminiWithoutImage(RuntimeException e) {
+        var message = String.valueOf(e.getMessage());
+        return message.startsWith("No image ") || message.startsWith("The response finished unexpectedly");
     }
 
     private URI resolveImageUri(RunContext runContext, Image image) throws Exception {

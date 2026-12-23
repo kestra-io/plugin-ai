@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -36,7 +37,6 @@ import io.kestra.plugin.ai.provider.WatsonxAI;
 import io.kestra.plugin.ai.provider.ZhiPuAI;
 
 import jakarta.inject.Inject;
-import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
@@ -292,8 +292,8 @@ class ProviderProxyTest {
     void vertexAiImageModel_shouldFailFastInsteadOfBypassingTheProxy() {
         var provider = GoogleVertexAI.builder()
             .type(GoogleVertexAI.class.getName())
-            .modelName(Property.ofValue("imagen-4.0-generate-001"))
-            .location(Property.ofValue("us-central1"))
+            .modelName(Property.ofValue("gemini-3.1-flash-lite-image"))
+            .location(Property.ofValue("global"))
             .projectId(Property.ofValue("my-project"))
             .proxy(proxyConfiguration(PASSWORD))
             .build();

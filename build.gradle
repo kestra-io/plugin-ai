@@ -98,7 +98,6 @@ dependencies {
     implementation "dev.langchain4j:langchain4j-ollama:${langchain4jVersion}"
     implementation "dev.langchain4j:langchain4j-open-ai:${langchain4jVersion}"
     // Langchain4j model providers (beta)
-    implementation "dev.langchain4j:langchain4j-vertex-ai:${langchain4jBetaVersion}"
     implementation "dev.langchain4j:langchain4j-google-genai:${langchain4jBetaVersion}"
     implementation "dev.langchain4j:langchain4j-workers-ai:${langchain4jBetaVersion}"
     implementation "dev.langchain4j:langchain4j-local-ai:${langchain4jBetaVersion}"
@@ -314,6 +313,8 @@ configurations.runtimeClasspath {
     exclude group: "org.junit.jupiter"
     exclude group: "org.junit.platform"
     exclude group: "org.apache.ant"
+    // HTTP/3 natives of the Azure OpenAI HTTP client, the plugin never enables HTTP/3
+    exclude group: "io.netty", module: "netty-codec-native-quic"
     // Jackson is provided by Kestra at runtime and shadowJar below excludes every com/fasterxml/jackson class, but the
     // artifacts would still leak their META-INF/services entries into the merged service files. Those entries then point
     // at classes the JAR does not contain, ServiceLoader throws "Provider ... not found", and langchain4j's Json can no
