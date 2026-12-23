@@ -40,10 +40,10 @@ import lombok.experimental.SuperBuilder;
 @JsonDeserialize
 @Schema(
     title = "Use Google Vertex AI models",
-    description = "Calls Vertex AI Gemini chat, embeddings, or images (with Gemini image models such as `gemini-2.5-flash-image`) using project, location, and endpoint settings. Authenticates like the GCP plugin: `serviceAccount` when set, otherwise Application Default Credentials, optionally impersonating `impersonatedServiceAccount`; ensure response formats are supported by the selected model/region. "
-        +
-        "Tool calls work on Gemini 3 models: the `thought_signature` returned with each function call is sent back automatically on the following turns. " +
-        "Thinking is left to the model default unless `thinkingEnabled` or `thinkingBudgetTokens` is set."
+    description = """
+        Calls Vertex AI Gemini chat, embeddings, or images (with Gemini image models such as `gemini-2.5-flash-image`) using project, location, and endpoint settings. Authenticates like the GCP plugin: `serviceAccount` when set, otherwise Application Default Credentials, optionally impersonating `impersonatedServiceAccount`; ensure response formats are supported by the selected model/region. \
+        Tool calls work on Gemini 3 models: the `thought_signature` returned with each function call is sent back automatically on the following turns. \
+        Thinking is left to the model default unless `thinkingEnabled` or `thinkingBudgetTokens` is set."""
 )
 @Plugin(
     examples = {
@@ -230,8 +230,8 @@ public class GoogleVertexAI extends ModelProvider implements GcpInterface {
 
     @Override
     public ImageModel imageModel(RunContext runContext) throws IllegalVariableEvaluationException {
-        var modelName = runContext.render(this.getModelName()).as(String.class).orElseThrow();
-        if (simpleModelName(modelName).startsWith("imagen-")) {
+        var rModelName = runContext.render(this.getModelName()).as(String.class).orElseThrow();
+        if (simpleModelName(rModelName).startsWith("imagen-")) {
             throw new IllegalArgumentException(
                 "Google shut down the Imagen models on 30 June 2026. Use a Gemini image model such as `gemini-2.5-flash-image`."
             );
@@ -248,7 +248,7 @@ public class GoogleVertexAI extends ModelProvider implements GcpInterface {
         var connection = connection(runContext);
 
         return GoogleGenAiImageModel.builder()
-            .modelName(modelName)
+            .modelName(rModelName)
             .location(runContext.render(this.location).as(String.class).orElse(null))
             .projectId(projectId(runContext, connection))
             .googleCredentials(connection.credentials())
@@ -261,7 +261,6 @@ public class GoogleVertexAI extends ModelProvider implements GcpInterface {
         var connection = connection(runContext);
         var modelName = runContext.render(this.getModelName()).as(String.class).orElseThrow();
 
-        // Not langchain4j-vertex-ai: it calls `countTokens` before embedding, which isn't served on `global`.
         var embeddingModelBuilder = GoogleGenAiEmbeddingModel.builder()
             .modelName(modelName)
             .location(runContext.render(this.location).as(String.class).orElse(null))
