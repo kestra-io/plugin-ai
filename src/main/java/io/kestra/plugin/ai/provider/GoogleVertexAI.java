@@ -41,7 +41,7 @@ import lombok.experimental.SuperBuilder;
 @Schema(
     title = "Use Google Vertex AI models",
     description = """
-        Calls Vertex AI Gemini chat, embeddings, or images (with Gemini image models such as `gemini-2.5-flash-image`) using project, location, and endpoint settings. Authenticates like the GCP plugin: `serviceAccount` when set, otherwise Application Default Credentials, optionally impersonating `impersonatedServiceAccount`; ensure response formats are supported by the selected model/region. \
+        Calls Vertex AI Gemini chat, embeddings, or images (with Gemini image models such as `gemini-3.1-flash-lite-image`) using project, location, and endpoint settings. Authenticates like the GCP plugin: `serviceAccount` when set, otherwise Application Default Credentials, optionally impersonating `impersonatedServiceAccount`; ensure response formats are supported by the selected model/region. `gemini-3.1-flash-lite-image` is only served on the `global` location. \
         Tool calls work on Gemini 3 models: the `thought_signature` returned with each function call is sent back automatically on the following turns. \
         Thinking is left to the model default unless `thinkingEnabled` or `thinkingBudgetTokens` is set."""
 )
@@ -233,7 +233,7 @@ public class GoogleVertexAI extends ModelProvider implements GcpInterface {
         var rModelName = runContext.render(this.getModelName()).as(String.class).orElseThrow();
         if (simpleModelName(rModelName).startsWith("imagen-")) {
             throw new IllegalArgumentException(
-                "Google shut down the Imagen models on 30 June 2026. Use a Gemini image model such as `gemini-2.5-flash-image`."
+                "Google shut down the Imagen models on 30 June 2026. Use a Gemini image model such as `gemini-3.1-flash-lite-image`."
             );
         }
 

@@ -143,7 +143,7 @@ class GoogleVertexAITest {
     void imageModel_shouldRejectServiceAccount() throws Exception {
         var provider = GoogleVertexAI.builder()
             .type(GoogleVertexAI.class.getName())
-            .modelName(Property.ofValue("gemini-2.5-flash-image"))
+            .modelName(Property.ofValue("gemini-3.1-flash-lite-image"))
             .projectId(Property.ofValue("my-project"))
             .serviceAccount(Property.ofValue(serviceAccountJson()))
             .build();
@@ -361,13 +361,14 @@ class GoogleVertexAITest {
 
             assertThatThrownBy(() -> provider.imageModel(runContextFactory.of(Map.of())))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Google shut down the Imagen models on 30 June 2026. Use a Gemini image model such as `gemini-2.5-flash-image`.");
+                .hasMessage("Google shut down the Imagen models on 30 June 2026. Use a Gemini image model such as `gemini-3.1-flash-lite-image`.");
         }
     }
 
     @Test
     void imageModel_shouldUseRegionalEndpointForRegionalLocation() throws Exception {
-        var imageModel = imageModel("europe-west1", null);
+        // The only Gemini image model still served in a single region
+        var imageModel = imageModel("gemini-2.5-flash-image", "europe-west1", null);
 
         assertThat(imageModel).isInstanceOf(GoogleGenAiImageModel.class);
         assertThat(sdkField(imageModel, "client.apiClient.vertexAI")).isEqualTo(true);
@@ -377,21 +378,21 @@ class GoogleVertexAITest {
 
     @Test
     void imageModel_shouldUseGlobalEndpointForGlobalLocation() throws Exception {
-        assertThat(baseUrl(imageModel("global", null))).contains("https://aiplatform.googleapis.com");
+        assertThat(baseUrl(imageModel("gemini-3.1-flash-lite-image", "global", null))).contains("https://aiplatform.googleapis.com");
     }
 
     @Test
     void imageModel_shouldPreferExplicitEndpointOverGlobalLocation() throws Exception {
-        var imageModel = imageModel("global", "europe-west1-aiplatform.googleapis.com:443");
+        var imageModel = imageModel("gemini-3.1-flash-lite-image", "global", "europe-west1-aiplatform.googleapis.com:443");
 
         assertThat(baseUrl(imageModel)).contains("https://europe-west1-aiplatform.googleapis.com");
     }
 
-    private ImageModel imageModel(String location, String endpoint) throws Exception {
+    private ImageModel imageModel(String modelName, String location, String endpoint) throws Exception {
         var provider = withFakeCredentials(
             GoogleVertexAI.builder()
                 .type(GoogleVertexAI.class.getName())
-                .modelName(Property.ofValue("gemini-2.5-flash-image"))
+                .modelName(Property.ofValue(modelName))
                 .location(Property.ofValue(location))
                 .endpoint(endpoint == null ? null : Property.ofValue(endpoint))
                 .build()

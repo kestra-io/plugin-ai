@@ -36,7 +36,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @KestraTest
 class GoogleVertexAIImageGenerationTest {
     private static final String TINY_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPj/HwADAgH/5ncLrgAAAABJRU5ErkJggg==";
-    private static final String GENERATE_PATH = ".*/publishers/google/models/gemini-2\\.5-flash-image:generateContent";
+    private static final String GENERATE_PATH = ".*/publishers/google/models/gemini-3\\.1-flash-lite-image:generateContent";
 
     @RegisterExtension
     static WireMockExtension wireMock = WireMockExtension.newInstance().options(wireMockConfig().dynamicPort()).build();
@@ -64,7 +64,7 @@ class GoogleVertexAIImageGenerationTest {
         var output = run(runContext);
 
         assertThat(output.getImageUrl()).startsWith("kestra://").endsWith("generated-image.png");
-        assertThat(output.getModelName()).isEqualTo("gemini-2.5-flash-image");
+        assertThat(output.getModelName()).isEqualTo("gemini-3.1-flash-lite-image");
         try (var image = runContext.storage().getFile(URI.create(output.getImageUrl()))) {
             assertThat(image.readAllBytes()).isEqualTo(Base64.getDecoder().decode(TINY_PNG));
         }
@@ -113,7 +113,7 @@ class GoogleVertexAIImageGenerationTest {
         var provider = GoogleVertexAITest.withFakeCredentials(
             GoogleVertexAI.builder()
                 .type(GoogleVertexAI.class.getName())
-                .modelName(Property.ofValue("gemini-2.5-flash-image"))
+                .modelName(Property.ofValue("gemini-3.1-flash-lite-image"))
                 .location(Property.ofValue("global"))
                 .build()
         );

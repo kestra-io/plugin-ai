@@ -292,8 +292,8 @@ class ProviderProxyTest {
     void vertexAiImageModel_shouldFailFastInsteadOfBypassingTheProxy() {
         var provider = GoogleVertexAI.builder()
             .type(GoogleVertexAI.class.getName())
-            .modelName(Property.ofValue("gemini-2.5-flash-image"))
-            .location(Property.ofValue("us-central1"))
+            .modelName(Property.ofValue("gemini-3.1-flash-lite-image"))
+            .location(Property.ofValue("global"))
             .projectId(Property.ofValue("my-project"))
             .proxy(proxyConfiguration(PASSWORD))
             .build();
