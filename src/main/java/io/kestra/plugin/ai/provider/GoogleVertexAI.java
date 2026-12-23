@@ -25,8 +25,8 @@ import dev.langchain4j.model.chat.listener.ChatModelListener;
 import dev.langchain4j.model.embedding.EmbeddingModel;
 import dev.langchain4j.model.google.genai.GoogleGenAiChatModel;
 import dev.langchain4j.model.google.genai.GoogleGenAiEmbeddingModel;
+import dev.langchain4j.model.google.genai.GoogleGenAiImageModel;
 import dev.langchain4j.model.image.ImageModel;
-import dev.langchain4j.model.vertexai.VertexAiImageModel;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
 import lombok.Builder;
@@ -40,7 +40,8 @@ import lombok.experimental.SuperBuilder;
 @JsonDeserialize
 @Schema(
     title = "Use Google Vertex AI models",
-    description = "Calls Vertex AI Gemini chat, embeddings, or images using project, location, and endpoint settings. Authenticates like the GCP plugin: `serviceAccount` when set, otherwise Application Default Credentials, optionally impersonating `impersonatedServiceAccount`; ensure response formats are supported by the selected model/region. " +
+    description = "Calls Vertex AI Gemini chat, embeddings, or images (with Gemini image models such as `gemini-2.5-flash-image`) using project, location, and endpoint settings. Authenticates like the GCP plugin: `serviceAccount` when set, otherwise Application Default Credentials, optionally impersonating `impersonatedServiceAccount`; ensure response formats are supported by the selected model/region. "
+        +
         "Tool calls work on Gemini 3 models: the `thought_signature` returned with each function call is sent back automatically on the following turns. " +
         "Thinking is left to the model default unless `thinkingEnabled` or `thinkingBudgetTokens` is set."
 )
@@ -101,9 +102,6 @@ import lombok.experimental.SuperBuilder;
     aliases = "io.kestra.plugin.langchain4j.provider.GoogleVertexAI"
 )
 public class GoogleVertexAI extends ModelProvider implements GcpInterface {
-    private static final String GLOBAL_LOCATION = "global";
-    // The image SDK expects host:port; the chat and embedding SDKs resolve `global` themselves.
-    private static final String GLOBAL_HOST = "aiplatform.googleapis.com";
     // Non-Gemini embedding models cap a request at 20,000 tokens with texts truncated to 2,048: 9 always fit.
     static final int TEXT_EMBEDDING_MAX_SEGMENTS_PER_BATCH = 9;
     // Same default as the langchain4j embedding model, which builds its own client otherwise.
@@ -160,7 +158,7 @@ public class GoogleVertexAI extends ModelProvider implements GcpInterface {
 
     @Schema(
         title = "OAuth scopes",
-        description = "OAuth scopes requested for the credentials. Defaults to `https://www.googleapis.com/auth/cloud-platform`. Not supported for image models, which always use Application Default Credentials with their default scopes."
+        description = "OAuth scopes requested for the credentials. Defaults to `https://www.googleapis.com/auth/cloud-platform`."
     )
     @PluginProperty(group = "connection")
     @Builder.Default
@@ -215,14 +213,16 @@ public class GoogleVertexAI extends ModelProvider implements GcpInterface {
 
         var rProxy = renderProxy(runContext);
         if (rProxy != null) {
-            chatModelBuilder.client(VertexAIProxyClient.create(
-                rProxy,
-                connection.credentials(),
-                projectId(runContext, connection),
-                runContext.render(this.location).as(String.class).orElseThrow(),
-                timeout,
-                null
-            ));
+            chatModelBuilder.client(
+                VertexAIProxyClient.create(
+                    rProxy,
+                    connection.credentials(),
+                    projectId(runContext, connection),
+                    runContext.render(this.location).as(String.class).orElseThrow(),
+                    timeout,
+                    null
+                )
+            );
         }
 
         return chatModelBuilder.build();
@@ -230,6 +230,13 @@ public class GoogleVertexAI extends ModelProvider implements GcpInterface {
 
     @Override
     public ImageModel imageModel(RunContext runContext) throws IllegalVariableEvaluationException {
+        var modelName = runContext.render(this.getModelName()).as(String.class).orElseThrow();
+        if (simpleModelName(modelName).startsWith("imagen-")) {
+            throw new IllegalArgumentException(
+                "Google shut down the Imagen models on 30 June 2026. Use a Gemini image model such as `gemini-2.5-flash-image`."
+            );
+        }
+
         if (this.serviceAccount != null || this.impersonatedServiceAccount != null) {
             throw new IllegalArgumentException(
                 "The `serviceAccount` and `impersonatedServiceAccount` properties cannot be used for the Image Model, use Application Default Credentials instead."
@@ -238,13 +245,14 @@ public class GoogleVertexAI extends ModelProvider implements GcpInterface {
 
         rejectProxy(runContext, "GoogleVertexAI image models", "the Vertex AI image client cannot route requests through a proxy.");
 
-        var renderedLocation = runContext.render(this.location).as(String.class).orElse(null);
+        var connection = connection(runContext);
 
-        return VertexAiImageModel.builder()
-            .modelName(runContext.render(this.getModelName()).as(String.class).orElseThrow())
-            .endpoint(endpoint(runContext, renderedLocation))
-            .location(renderedLocation)
-            .project(projectId(runContext, connection(runContext)))
+        return GoogleGenAiImageModel.builder()
+            .modelName(modelName)
+            .location(runContext.render(this.location).as(String.class).orElse(null))
+            .projectId(projectId(runContext, connection))
+            .googleCredentials(connection.credentials())
+            .apiEndpoint(apiEndpoint(runContext.render(this.endpoint).as(String.class).orElse(null)))
             .build();
     }
 
@@ -264,14 +272,16 @@ public class GoogleVertexAI extends ModelProvider implements GcpInterface {
 
         var rProxy = renderProxy(runContext);
         if (rProxy != null) {
-            embeddingModelBuilder.client(VertexAIProxyClient.create(
-                rProxy,
-                connection.credentials(),
-                projectId(runContext, connection),
-                runContext.render(this.location).as(String.class).orElse(null),
-                EMBEDDING_DEFAULT_TIMEOUT,
-                apiEndpoint(runContext.render(this.endpoint).as(String.class).orElse(null))
-            ));
+            embeddingModelBuilder.client(
+                VertexAIProxyClient.create(
+                    rProxy,
+                    connection.credentials(),
+                    projectId(runContext, connection),
+                    runContext.render(this.location).as(String.class).orElse(null),
+                    EMBEDDING_DEFAULT_TIMEOUT,
+                    apiEndpoint(runContext.render(this.endpoint).as(String.class).orElse(null))
+                )
+            );
         }
 
         return embeddingModelBuilder.build();
@@ -285,19 +295,13 @@ public class GoogleVertexAI extends ModelProvider implements GcpInterface {
         }
     }
 
-    // The image SDK derives `<location>-aiplatform.googleapis.com`, which doesn't exist for the `global` location.
-    static boolean isGlobal(String location) {
-        return GLOBAL_LOCATION.equalsIgnoreCase(location);
-    }
-
-    String endpoint(RunContext runContext, String renderedLocation) throws IllegalVariableEvaluationException {
-        return runContext.render(this.endpoint).as(String.class)
-            .orElse(isGlobal(renderedLocation) ? GLOBAL_HOST + ":443" : null);
-    }
-
     // Matches fully-qualified names such as `publishers/google/models/gemini-embedding-001` too.
     static boolean isGeminiEmbedding(String modelName) {
-        return modelName.substring(modelName.lastIndexOf('/') + 1).startsWith("gemini-embedding");
+        return simpleModelName(modelName).startsWith("gemini-embedding");
+    }
+
+    private static String simpleModelName(String modelName) {
+        return modelName.substring(modelName.lastIndexOf('/') + 1);
     }
 
     // The `endpoint` property is documented as host:port, while google-genai expects a base URL.
