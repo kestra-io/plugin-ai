@@ -361,7 +361,7 @@ class GoogleVertexAITest {
 
             assertThatThrownBy(() -> provider.imageModel(runContextFactory.of(Map.of())))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Google shut down the Imagen models on 30 June 2026. Use a Gemini image model such as `gemini-3.1-flash-lite-image`.");
+                .hasMessage("Google shut down the Imagen models on 30 June 2026. Use a Gemini image model such as `gemini-3.1-flash-lite-image` with `location: global`.");
         }
     }
 

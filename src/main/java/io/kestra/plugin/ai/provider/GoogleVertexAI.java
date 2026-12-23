@@ -233,7 +233,7 @@ public class GoogleVertexAI extends ModelProvider implements GcpInterface {
         var rModelName = runContext.render(this.getModelName()).as(String.class).orElseThrow();
         if (simpleModelName(rModelName).startsWith("imagen-")) {
             throw new IllegalArgumentException(
-                "Google shut down the Imagen models on 30 June 2026. Use a Gemini image model such as `gemini-3.1-flash-lite-image`."
+                "Google shut down the Imagen models on 30 June 2026. Use a Gemini image model such as `gemini-3.1-flash-lite-image` with `location: global`."
             );
         }
 
