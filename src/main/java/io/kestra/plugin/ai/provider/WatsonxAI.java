@@ -4,6 +4,7 @@ import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.net.ProxySelector;
 import java.net.http.HttpClient;
+import java.time.Duration;
 
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.ibm.watsonx.ai.core.auth.ibmcloud.IBMCloudAuthenticator;
@@ -11,6 +12,7 @@ import com.ibm.watsonx.ai.core.auth.ibmcloud.IBMCloudAuthenticator;
 import io.kestra.core.exceptions.IllegalVariableEvaluationException;
 import io.kestra.core.models.annotations.Example;
 import io.kestra.core.models.annotations.Plugin;
+import io.kestra.core.models.annotations.PluginProperty;
 import io.kestra.core.models.property.Property;
 import io.kestra.core.runners.RunContext;
 import io.kestra.plugin.ai.domain.ChatConfiguration;
@@ -27,7 +29,6 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.experimental.SuperBuilder;
-import io.kestra.core.models.annotations.PluginProperty;
 
 @Getter
 @SuperBuilder
@@ -90,7 +91,14 @@ public class WatsonxAI extends ModelProvider {
 
     @Override
     public ChatModel chatModel(RunContext runContext, ChatConfiguration configuration) throws IllegalVariableEvaluationException {
+        return chatModel(runContext, configuration, null);
+    }
+
+    // The base class routes the four-argument overload here, so this is the one that has to apply the task timeout.
+    @Override
+    public ChatModel chatModel(RunContext runContext, ChatConfiguration configuration, Duration timeout) throws IllegalVariableEvaluationException {
         var builder = WatsonxChatModel.builder()
+            .timeout(timeout)
             .baseUrl(runContext.render(this.baseUrl).as(String.class).orElse(null))
             .projectId(runContext.render(this.projectId).as(String.class).orElseThrow())
             .modelName(runContext.render(this.getModelName()).as(String.class).orElse("ibm/granite-3-3-8b-instruct"))
@@ -154,7 +162,8 @@ public class WatsonxAI extends ModelProvider {
         }
         if (rProxy.hasCredentials()) {
             throw new IllegalArgumentException(
-                "Proxy authentication (`proxy.username` and `proxy.password`) is not supported by provider WatsonxAI: the JDK HTTP client used by watsonx.ai cannot authenticate to a proxy for HTTPS targets. " +
+                "Proxy authentication (`proxy.username` and `proxy.password`) is not supported by provider WatsonxAI: the JDK HTTP client used by watsonx.ai cannot authenticate to a proxy for HTTPS targets. "
+                    +
                     "Use a proxy without credentials, or remove `proxy`."
             );
         }
