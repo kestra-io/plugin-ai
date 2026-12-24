@@ -62,4 +62,15 @@ class AmazonBedrockTest {
             }
         }
     }
+
+    @Test
+    void chatModel_shouldRejectTopK() {
+        var configuration = ChatConfiguration.builder()
+            .topK(Property.ofValue(40))
+            .build();
+
+        assertThatThrownBy(() -> provider().chatModel(runContextFactory.of(Map.of()), configuration))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("Amazon Bedrock models do not support setting the topK parameter.");
+    }
 }
