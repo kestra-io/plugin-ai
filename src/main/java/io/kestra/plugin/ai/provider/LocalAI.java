@@ -33,7 +33,7 @@ import io.kestra.core.models.annotations.PluginProperty;
 @JsonDeserialize
 @Schema(
     title = "Use LocalAI OpenAI-compatible server",
-    description = "Targets a self-hosted LocalAI instance via its OpenAI-compatible API for chat/embeddings/images. Set `baseUrl` if your server is not on the default."
+    description = "Targets a self-hosted LocalAI instance via its OpenAI-compatible API for chat/embeddings/images. Set `baseUrl` if your server is not on the default. `topK` is not supported."
 )
 @Plugin(
     examples = {
@@ -85,6 +85,10 @@ public class LocalAI extends ModelProvider {
 
     @Override
     public ChatModel chatModel(RunContext runContext, ChatConfiguration configuration, Duration timeout) throws IllegalVariableEvaluationException {
+        if (configuration.getTopK() != null) {
+            throw new IllegalArgumentException("LocalAI does not support the topK parameter: remove configuration.topK.");
+        }
+
         if (configuration.computeResponseFormat(runContext).type() == ResponseFormatType.JSON) {
             throw new IllegalArgumentException(
                 "LocalAI does not support a JSON response format: remove configuration.responseFormat or set its type to TEXT. "

@@ -36,7 +36,7 @@ import io.kestra.core.models.annotations.PluginProperty;
 @JsonDeserialize
 @Schema(
     title = "Use IBM watsonx.ai models",
-    description = "Calls IBM watsonx.ai chat/embedding endpoints with API key and project ID. Ensure the selected model ID is available in the configured project."
+    description = "Calls IBM watsonx.ai chat/embedding endpoints with API key and project ID. Ensure the selected model ID is available in the configured project. `topK` is not supported."
 )
 @Plugin(
     examples = {
@@ -90,6 +90,10 @@ public class WatsonxAI extends ModelProvider {
 
     @Override
     public ChatModel chatModel(RunContext runContext, ChatConfiguration configuration) throws IllegalVariableEvaluationException {
+        if (configuration.getTopK() != null) {
+            throw new IllegalArgumentException("WatsonxAI does not support the topK parameter: remove configuration.topK.");
+        }
+
         var builder = WatsonxChatModel.builder()
             .baseUrl(runContext.render(this.baseUrl).as(String.class).orElse(null))
             .projectId(runContext.render(this.projectId).as(String.class).orElseThrow())

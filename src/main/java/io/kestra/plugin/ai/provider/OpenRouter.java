@@ -37,7 +37,7 @@ import io.kestra.core.models.annotations.PluginProperty;
 @JsonDeserialize
 @Schema(
     title = "Use OpenRouter models",
-    description = "Routes requests through OpenRouter’s multi-model API using your API key. Supports chat/embedding/image models exposed by OpenRouter; honor provider-specific safety/usage limits."
+    description = "Routes requests through OpenRouter’s multi-model API using your API key. Supports chat/embedding/image models exposed by OpenRouter; honor provider-specific safety/usage limits. `topK` is not supported."
 )
 @Plugin(
     examples = {
@@ -92,6 +92,10 @@ public class OpenRouter extends ModelProvider {
 
     @Override
     public ChatModel chatModel(RunContext runContext, ChatConfiguration configuration, Duration timeout, List<ChatModelListener> additionalListeners) throws IllegalVariableEvaluationException {
+        if (configuration.getTopK() != null) {
+            throw new IllegalArgumentException("OpenRouter does not support the topK parameter: remove configuration.topK.");
+        }
+
         var allListeners = new ArrayList<ChatModelListener>();
         allListeners.add(new TimingChatModelListener());
         allListeners.addAll(additionalListeners);

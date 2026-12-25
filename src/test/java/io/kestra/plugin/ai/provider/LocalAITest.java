@@ -104,6 +104,17 @@ class LocalAITest {
             .hasMessageContaining("remove configuration.responseFormat");
     }
 
+    @Test
+    void chatModel_shouldRejectTopK() {
+        var configuration = ChatConfiguration.builder()
+            .topK(Property.ofValue(40))
+            .build();
+
+        assertThatThrownBy(() -> localAi().chatModel(runContextFactory.of(Map.of()), configuration, Duration.ofSeconds(5)))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("LocalAI does not support the topK parameter");
+    }
+
     private LocalAI localAi() {
         return LocalAI.builder()
             .type(LocalAI.class.getName())
