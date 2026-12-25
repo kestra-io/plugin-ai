@@ -38,7 +38,7 @@ import io.kestra.core.models.annotations.PluginProperty;
 @JsonDeserialize
 @Schema(
     title = "Use GitHub Models via Azure AI Inference",
-    description = "Calls GitHub Models through the Azure AI Inference API with a GitHub token. Supports chat and embeddings; response format options map to Azure AI Inference capabilities."
+    description = "Calls GitHub Models through the Azure AI Inference API with a GitHub token. Supports chat and embeddings; response format options map to Azure AI Inference capabilities. `topK` is not supported."
 )
 @Plugin(
     examples = {
@@ -91,6 +91,10 @@ public class GitHubModels extends ModelProvider {
     @Override
     public ChatModel chatModel(RunContext runContext, ChatConfiguration configuration, Duration timeout, List<ChatModelListener> additionalListeners)
         throws IllegalVariableEvaluationException {
+
+        if (configuration.getTopK() != null) {
+            throw new IllegalArgumentException("GitHub Models does not support the topK parameter: remove configuration.topK.");
+        }
 
         var allListeners = new ArrayList<ChatModelListener>();
         allListeners.add(new TimingChatModelListener());
