@@ -3,6 +3,10 @@ package io.kestra.plugin.ai.provider;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 import org.apache.commons.lang3.Strings;
 
@@ -18,6 +22,7 @@ import com.oracle.bmc.http.client.StandardClientProperties;
 import io.kestra.core.exceptions.IllegalVariableEvaluationException;
 import io.kestra.core.models.annotations.Example;
 import io.kestra.core.models.annotations.Plugin;
+import io.kestra.core.models.annotations.PluginProperty;
 import io.kestra.core.models.property.Property;
 import io.kestra.core.runners.RunContext;
 import io.kestra.plugin.ai.domain.ChatConfiguration;
@@ -26,6 +31,7 @@ import io.kestra.plugin.ai.domain.ModelProvider;
 import dev.langchain4j.community.model.oracle.oci.genai.OciGenAiChatModel;
 import dev.langchain4j.community.model.oracle.oci.genai.OciGenAiCohereChatModel;
 import dev.langchain4j.model.chat.ChatModel;
+import dev.langchain4j.model.chat.listener.ChatModelListener;
 import dev.langchain4j.model.chat.request.ChatRequestParameters;
 import dev.langchain4j.model.chat.request.ResponseFormatType;
 import dev.langchain4j.model.embedding.EmbeddingModel;
@@ -36,7 +42,6 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.experimental.SuperBuilder;
-import io.kestra.core.models.annotations.PluginProperty;
 
 @Getter
 @SuperBuilder
@@ -111,11 +116,17 @@ public class OciGenAI extends ModelProvider {
 
     @Override
     public ChatModel chatModel(RunContext runContext, ChatConfiguration configuration) throws IllegalVariableEvaluationException {
+        return chatModel(runContext, configuration, Duration.ofSeconds(120), Collections.emptyList());
+    }
+
+    @Override
+    public ChatModel chatModel(RunContext runContext, ChatConfiguration configuration, Duration timeout, List<ChatModelListener> additionalListeners) throws IllegalVariableEvaluationException {
+        var listeners = chatModelListeners(runContext, configuration, additionalListeners);
         var rModelName = runContext.render(this.getModelName()).as(String.class).orElseThrow();
         if (Strings.CI.contains(rModelName, "cohere")) {
-            return buildCohereChatModel(runContext, configuration, rModelName);
+            return buildCohereChatModel(runContext, configuration, rModelName, listeners);
         }
-        return buildGenAiChatModel(runContext, configuration, rModelName);
+        return buildGenAiChatModel(runContext, configuration, rModelName, listeners);
     }
 
     @Override
@@ -126,6 +137,21 @@ public class OciGenAI extends ModelProvider {
     @Override
     public EmbeddingModel embeddingModel(RunContext runContext) throws IllegalVariableEvaluationException {
         throw new UnsupportedOperationException("OciGenAI is currently not supported for embeddings.");
+    }
+
+    // The OCI GenAI builders have no logRequests/logResponses options, so logging is done through a listener.
+    private List<ChatModelListener> chatModelListeners(RunContext runContext, ChatConfiguration configuration, List<ChatModelListener> additionalListeners) throws IllegalVariableEvaluationException {
+        var listeners = new ArrayList<ChatModelListener>();
+        listeners.add(new TimingChatModelListener());
+
+        var rLogRequests = runContext.render(configuration.getLogRequests()).as(Boolean.class).orElse(false);
+        var rLogResponses = runContext.render(configuration.getLogResponses()).as(Boolean.class).orElse(false);
+        if (rLogRequests || rLogResponses) {
+            listeners.add(new LoggingChatModelListener(runContext.logger(), rLogRequests, rLogResponses));
+        }
+
+        listeners.addAll(additionalListeners);
+        return listeners;
     }
 
     private AuthenticationDetailsProvider createAuthProvider(final RunContext runContext) throws IllegalVariableEvaluationException {
@@ -160,7 +186,7 @@ public class OciGenAI extends ModelProvider {
             .build(createAuthProvider(runContext));
     }
 
-    private ChatModel buildGenAiChatModel(RunContext runContext, ChatConfiguration configuration, String modelName) throws IllegalVariableEvaluationException {
+    private ChatModel buildGenAiChatModel(RunContext runContext, ChatConfiguration configuration, String modelName, List<ChatModelListener> listeners) throws IllegalVariableEvaluationException {
         var rResponseFormat = configuration.computeResponseFormatOrNull(runContext);
         if (rResponseFormat != null && rResponseFormat.type() == ResponseFormatType.JSON) {
             throw new IllegalArgumentException(
@@ -173,6 +199,7 @@ public class OciGenAI extends ModelProvider {
             .compartmentId(runContext.render(this.getCompartmentId()).as(String.class).orElseThrow())
             .region(Region.fromRegionCodeOrId(runContext.render(this.getRegion()).as(String.class).orElseThrow()))
             .authProvider(createAuthProvider(runContext))
+            .listeners(listeners)
             .temperature(runContext.render(configuration.getTemperature()).as(Double.class).orElse(null))
             .topP(runContext.render(configuration.getTopP()).as(Double.class).orElse(null))
             .topK(runContext.render(configuration.getTopK()).as(Integer.class).orElse(null))
@@ -190,12 +217,13 @@ public class OciGenAI extends ModelProvider {
         return builder.build();
     }
 
-    private ChatModel buildCohereChatModel(RunContext runContext, ChatConfiguration configuration, String modelName) throws IllegalVariableEvaluationException {
+    private ChatModel buildCohereChatModel(RunContext runContext, ChatConfiguration configuration, String modelName, List<ChatModelListener> listeners) throws IllegalVariableEvaluationException {
         var builder = OciGenAiCohereChatModel.builder()
             .modelName(modelName)
             .compartmentId(runContext.render(this.getCompartmentId()).as(String.class).orElseThrow())
             .region(Region.fromRegionCodeOrId(runContext.render(this.getRegion()).as(String.class).orElseThrow()))
             .authProvider(createAuthProvider(runContext))
+            .listeners(listeners)
             .temperature(runContext.render(configuration.getTemperature()).as(Double.class).orElse(null))
             .topP(runContext.render(configuration.getTopP()).as(Double.class).orElse(null))
             .topK(runContext.render(configuration.getTopK()).as(Integer.class).orElse(null))

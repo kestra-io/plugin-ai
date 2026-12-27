@@ -36,27 +36,27 @@ class OciGenAITest {
 
     private String previousUserHome;
 
-    // Throwaway ~/.oci/config with a generated key; building the model does not call OCI.
+    // Throwaway ~/.oci/config with a generated key; building the model does not
+    // call OCI.
     @BeforeEach
     void setUp(@TempDir Path home) throws Exception {
         var generator = KeyPairGenerator.getInstance("RSA");
         generator.initialize(2048);
         var pem = "-----BEGIN PRIVATE KEY-----\n"
-            + Base64.getMimeEncoder(64, "\n".getBytes()).encodeToString(generator.generateKeyPair().getPrivate().getEncoded())
-            + "\n-----END PRIVATE KEY-----\n";
+                + Base64.getMimeEncoder(64, "\n".getBytes())
+                        .encodeToString(generator.generateKeyPair().getPrivate().getEncoded())
+                + "\n-----END PRIVATE KEY-----\n";
 
         var ociDir = Files.createDirectories(home.resolve(".oci"));
         Files.writeString(ociDir.resolve("key.pem"), pem);
         Files.write(
-            ociDir.resolve("config"), List.of(
-                "[DEFAULT]",
-                "user=ocid1.user.oc1..aaaaaaaatest",
-                "fingerprint=aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99",
-                "tenancy=ocid1.tenancy.oc1..aaaaaaaatest",
-                "region=us-chicago-1",
-                "key_file=" + ociDir.resolve("key.pem")
-            )
-        );
+                ociDir.resolve("config"), List.of(
+                        "[DEFAULT]",
+                        "user=ocid1.user.oc1..aaaaaaaatest",
+                        "fingerprint=aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99",
+                        "tenancy=ocid1.tenancy.oc1..aaaaaaaatest",
+                        "region=us-chicago-1",
+                        "key_file=" + ociDir.resolve("key.pem")));
 
         previousUserHome = System.getProperty("user.home");
         System.setProperty("user.home", home.toString());
@@ -80,22 +80,24 @@ class OciGenAITest {
     @Test
     void chatModel_shouldForwardResponseFormat() throws Exception {
         var configuration = ChatConfiguration.builder()
-            .responseFormat(ChatConfiguration.ResponseFormat.builder().type(Property.ofValue(ResponseFormatType.JSON)).build())
-            .build();
+                .responseFormat(ChatConfiguration.ResponseFormat.builder()
+                        .type(Property.ofValue(ResponseFormatType.JSON)).build())
+                .build();
 
         assertThat(chatModel("cohere.command-r-plus", configuration).defaultRequestParameters().responseFormat())
-            .isEqualTo(ResponseFormat.JSON);
+                .isEqualTo(ResponseFormat.JSON);
     }
 
     @Test
     void chatModel_givenGenericModel_shouldRejectJsonResponseFormat() {
         var configuration = ChatConfiguration.builder()
-            .responseFormat(ChatConfiguration.ResponseFormat.builder().type(Property.ofValue(ResponseFormatType.JSON)).build())
-            .build();
+                .responseFormat(ChatConfiguration.ResponseFormat.builder()
+                        .type(Property.ofValue(ResponseFormatType.JSON)).build())
+                .build();
 
         assertThatThrownBy(() -> chatModel("meta.llama-3.3-70b-instruct", configuration))
-            .isInstanceOf(IllegalArgumentException.class)
-            .hasMessageContaining("remove configuration.responseFormat");
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("remove configuration.responseFormat");
     }
 
     private ChatModel chatModel(String modelName) throws Exception {
@@ -104,12 +106,33 @@ class OciGenAITest {
 
     private ChatModel chatModel(String modelName, ChatConfiguration configuration) throws Exception {
         var provider = OciGenAI.builder()
-            .type(OciGenAI.class.getName())
-            .modelName(Property.ofValue(modelName))
-            .compartmentId(Property.ofValue("ocid1.compartment.oc1..aaaaaaaatest"))
-            .region(Property.ofValue("us-chicago-1"))
-            .build();
+                .type(OciGenAI.class.getName())
+                .modelName(Property.ofValue(modelName))
+                .compartmentId(Property.ofValue("ocid1.compartment.oc1..aaaaaaaatest"))
+                .region(Property.ofValue("us-chicago-1"))
+                .build();
 
         return provider.chatModel(runContextFactory.of(Map.of()), configuration);
+    }
+
+    @Test
+    void chatModel_givenLoggingEnabled_shouldAddLoggingListener() throws Exception {
+        var configuration = ChatConfiguration.builder()
+                .logRequests(Property.ofValue(true))
+                .logResponses(Property.ofValue(true))
+                .build();
+
+        for (var modelName : List.of("cohere.command-r-plus", "meta.llama-3.3-70b-instruct")) {
+            assertThat(chatModel(modelName, configuration).listeners())
+                    .hasAtLeastOneElementOfType(LoggingChatModelListener.class);
+        }
+    }
+
+    @Test
+    void chatModel_givenLoggingNotSet_shouldNotAddLoggingListener() throws Exception {
+        for (var modelName : List.of("cohere.command-r-plus", "meta.llama-3.3-70b-instruct")) {
+            assertThat(chatModel(modelName).listeners())
+                    .noneMatch(LoggingChatModelListener.class::isInstance);
+        }
     }
 }
