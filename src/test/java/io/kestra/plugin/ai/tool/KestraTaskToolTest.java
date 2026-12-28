@@ -1,0 +1,74 @@
+package io.kestra.plugin.ai.tool;
+
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
+
+import io.kestra.core.junit.annotations.KestraTest;
+import io.kestra.core.models.property.Property;
+import io.kestra.core.models.tasks.Task;
+import io.kestra.core.runners.RunContextFactory;
+import io.kestra.plugin.core.log.Log;
+import io.kestra.plugin.kestra.logs.Fetch;
+
+import dev.langchain4j.agent.tool.ToolExecutionRequest;
+import dev.langchain4j.agent.tool.ToolSpecification;
+import dev.langchain4j.service.tool.ToolExecutor;
+import jakarta.inject.Inject;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+@Execution(ExecutionMode.SAME_THREAD)
+@ResourceLock("kestra-h2-flyway")
+@KestraTest
+class KestraTaskToolTest {
+    @Inject
+    private RunContextFactory runContextFactory;
+
+    @Test
+    void shouldIgnoreArgumentsThatAreNotToolParameters() throws Exception {
+        var task = KestraTaskTest.MyAwesomeTask.builder().id("awesome").type(KestraTaskTest.MyAwesomeTask.class.getName())
+            .number(Property.ofValue(8))
+            .string(Property.ofValue("..."))
+            .message(KestraTaskTest.MyAwesomeTask.Message.builder().key("flowKey").value("flowValue").build())
+            .build();
+        var tool = toolOf(task);
+
+        assertThat(tool.getKey().parameters().properties()).containsOnlyKeys("string");
+
+        tool.getValue().execute(
+            ToolExecutionRequest.builder().id("1").name("kestra_task_awesome")
+                .arguments("{\"string\":\"Hello World\",\"number\":99,\"optional\":\"unset in the flow\",\"message\":{\"value\":\"modelValue\"}}")
+                .build(),
+            "memory"
+        );
+
+        assertThat(KestraTaskTest.MyAwesomeTask.spy).isEqualTo("8-Hello World-null-[flowKey:flowValue]");
+    }
+
+    @Test
+    void shouldAskTheModelToFillAPlaceholderInAList() throws Exception {
+        var specification = toolOf(
+            Fetch.builder().id("fetch").type(Fetch.class.getName()).tasksId(Property.ofValue(List.of("..."))).build()
+        ).getKey();
+
+        assertThat(specification.parameters().properties()).containsKey("tasksId");
+    }
+
+    @Test
+    void shouldUseTheTaskDescriptionAsToolDescription() throws Exception {
+        var described = toolOf(Log.builder().id("log").type(Log.class.getName()).description("Write a line to the audit log.").message("...").build());
+        var undescribed = toolOf(Log.builder().id("log").type(Log.class.getName()).message("...").build());
+
+        assertThat(described.getKey().description()).isEqualTo("Write a line to the audit log.");
+        assertThat(undescribed.getKey().description()).startsWith("This tool allows you to call a Kestra task.");
+    }
+
+    private Map.Entry<ToolSpecification, ToolExecutor> toolOf(Task task) throws Exception {
+        return KestraTask.builder().tasks(List.of(task)).build().tool(runContextFactory.of(), Map.of()).entrySet().iterator().next();
+    }
+}

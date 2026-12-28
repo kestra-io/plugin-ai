@@ -5,7 +5,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
+
+import org.apache.commons.lang3.StringUtils;
 
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 
@@ -72,14 +75,15 @@ import io.kestra.core.models.annotations.PluginProperty;
 @Schema(
     title = "Expose Kestra runnable tasks as tools",
     description = """
-        Creates one tool per runnable task named `kestra_task_<taskId>`. Properties you set stay fixed; set a required property to `...` to force the agent to supply it, and unset optionals may be filled by the agent. `anyOf` schemas are flattened to a single branch because many models do not support `anyOf`; the generated schema appears in debug logs."""
+        Creates one tool per runnable task named `kestra_task_<taskId>`. The task `description` is sent to the agent as the tool description. Properties you set stay fixed; set a property to `...` (or `["..."]` for a list) to let the agent supply it. Unset required properties are also requested from the agent, and any other argument it sends is ignored. `anyOf` schemas are flattened to a single branch because many models do not support `anyOf`; the generated schema appears in debug logs."""
 )
 public class KestraTask extends ToolProvider {
     // This placeholder would be used in the flow definition to denote a property that the LLM must set.
     private static final String LLM_PLACEHOLDER = "...";
+    private static final String LLM_LIST_PLACEHOLDER = "[\"...\"]";
 
-    // Tool description, it could be fine-tuned if needed
-    private static final String TOOL_DESCRIPTION = "This tool allows you to call a Kestra task. A Kestra task will respond with its output, which is a map of key/value pairs.";
+    // Used when the task has no description
+    private static final String DEFAULT_TOOL_DESCRIPTION = "This tool allows you to call a Kestra task. A Kestra task will respond with its output, which is a map of key/value pairs.";
 
     @Schema(
         title = "Kestra runnable tasks",
@@ -119,11 +123,11 @@ public class KestraTask extends ToolProvider {
 
             var toolSpecification = ToolSpecification.builder()
                 .name("kestra_task_" + task.getId())
-                .description(TOOL_DESCRIPTION)
+                .description(StringUtils.defaultIfBlank(task.getDescription(), DEFAULT_TOOL_DESCRIPTION))
                 .parameters(parameters)
                 .build();
             runContext.logger().debug("Tool specification: {}", toolSpecification);
-            var toolExecutor = new KestraTaskToolExecutor((RunnableTask<?>) task, runContext);
+            var toolExecutor = new KestraTaskToolExecutor((RunnableTask<?>) task, runContext, parameters.properties().keySet());
             tools.put(toolSpecification, toolExecutor);
         }
 
@@ -146,35 +150,51 @@ public class KestraTask extends ToolProvider {
                 if (!taskProperties.containsKey(key)) {
                     return requiredFields.contains(key);
                 }
-                return "...".equals(taskProperties.get(key));
+                return isPlaceholder(taskProperties.get(key));
             })
             // LinkedHashMap keeps the schema generator's property order, a HashMap would hand the model the parameters in hash order
             .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (first, second) -> first, LinkedHashMap::new));
         schema.put("properties", properties);
 
         required = requiredFields.stream()
-            .filter(entry -> !taskProperties.containsKey(entry) || "...".equals(taskProperties.get(entry)))
+            .filter(entry -> !taskProperties.containsKey(entry) || isPlaceholder(taskProperties.get(entry)))
             .toList();
         schema.put("required", required);
+    }
+
+    private static boolean isPlaceholder(Object value) {
+        // a dynamic list property is serialized as a JSON string, a static one as a list
+        return LLM_PLACEHOLDER.equals(value) || LLM_LIST_PLACEHOLDER.equals(value) || List.of(LLM_PLACEHOLDER).equals(value);
     }
 
     static class KestraTaskToolExecutor implements ToolExecutor {
         private final RunnableTask<?> task;
         private final RunContext runContext;
+        private final Set<String> parameterNames;
 
-        KestraTaskToolExecutor(RunnableTask<?> task, RunContext runContext) {
+        KestraTaskToolExecutor(RunnableTask<?> task, RunContext runContext, Set<String> parameterNames) {
             this.task = task;
             this.runContext = runContext;
+            this.parameterNames = parameterNames;
         }
 
         @Override
         public String execute(ToolExecutionRequest toolExecutionRequest, Object memoryId) {
             runContext.logger().debug("Tool execution request: {}", toolExecutionRequest);
             try {
-                // merge task properties with tool execution arguments
                 Map<String, Object> taskProperties = JacksonMapper.toMap(task);
-                Map<String, Object> arguments = JacksonMapper.toMap(toolExecutionRequest.arguments());
-                RunnableTask<?> runnable = JacksonMapper.ofJson().convertValue(MapUtils.merge(taskProperties, arguments), task.getClass());
+                Map<String, Object> arguments = MapUtils.emptyOnNull(JacksonMapper.toMap(toolExecutionRequest.arguments()));
+                arguments.forEach((name, value) ->
+                {
+                    if (!parameterNames.contains(name)) {
+                        // models can send arguments that are not in the schema, applying them would override what the flow sets
+                        runContext.logger().warn("Ignoring the argument '{}' sent by the model: it is not a parameter of the tool '{}'.", name, toolExecutionRequest.name());
+                    } else if (value != null) {
+                        // replace instead of merging, merging lists would keep the placeholder
+                        taskProperties.put(name, value);
+                    }
+                });
+                RunnableTask<?> runnable = JacksonMapper.ofJson().convertValue(taskProperties, task.getClass());
                 Output output = runnable.run(runContext);
                 if (output != null) {
                     Map<String, Object> outputMap = output.toMap();
