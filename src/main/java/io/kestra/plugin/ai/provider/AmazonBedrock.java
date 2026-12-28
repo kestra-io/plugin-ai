@@ -46,7 +46,7 @@ import io.kestra.core.models.annotations.PluginProperty;
 @JsonDeserialize
 @Schema(
     title = "Use Amazon Bedrock models",
-    description = "Invokes Bedrock-hosted chat/embedding models with AWS credentials. Supports standard AWS region/auth settings; ensure model IDs match your Bedrock region and account access."
+    description = "Invokes Bedrock-hosted chat/embedding models with AWS credentials. Supports standard AWS region/auth settings; ensure model IDs match your Bedrock region and account access. `seed` and `topK` are not supported."
 )
 @Plugin(
     examples = {
@@ -122,6 +122,9 @@ public class AmazonBedrock extends ModelProvider {
         if (configuration.getSeed() != null) {
             throw new IllegalArgumentException("Amazon Bedrock models do not support setting the seed.");
         }
+        if (configuration.getTopK() != null) {
+            throw new IllegalArgumentException("Amazon Bedrock models do not support setting the topK parameter.");
+        }
 
         var allListeners = new ArrayList<ChatModelListener>();
         allListeners.add(new TimingChatModelListener());
@@ -148,7 +151,6 @@ public class AmazonBedrock extends ModelProvider {
             .defaultRequestParameters(
                 BedrockChatRequestParameters.builder()
                     .topP(runContext.render(configuration.getTopP()).as(Double.class).orElse(null))
-                    .topK(runContext.render(configuration.getTopK()).as(Integer.class).orElse(null))
                     .temperature(runContext.render(configuration.getTemperature()).as(Double.class).orElse(null))
                     .responseFormat(configuration.computeResponseFormat(runContext))
                     .enableReasoning(thinkingBudgetTokens)
