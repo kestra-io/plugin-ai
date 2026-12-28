@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import org.apache.commons.lang3.StringUtils;
@@ -75,12 +76,15 @@ import io.kestra.core.models.annotations.PluginProperty;
 @Schema(
     title = "Expose Kestra runnable tasks as tools",
     description = """
-        Creates one tool per runnable task named `kestra_task_<taskId>`. The task `description` is sent to the agent as the tool description. Properties you set stay fixed; set a property to `...` (or `["..."]` for a list) to let the agent supply it. Unset required properties are also requested from the agent, and any other argument it sends is ignored. `anyOf` schemas are flattened to a single branch because many models do not support `anyOf`; the generated schema appears in debug logs."""
+        Creates one tool per runnable task named `kestra_task_<taskId>`. The task `description` is sent to the agent as the tool description. Properties you set stay fixed; set a property to `...` (or `["..."]` for a list) to let the agent supply it. Unset required properties are also requested from the agent, and any other argument it sends is ignored. The task is not run when an argument sent by the agent contains a Pebble expression. `anyOf` schemas are flattened to a single branch because many models do not support `anyOf`; the generated schema appears in debug logs."""
 )
 public class KestraTask extends ToolProvider {
     // This placeholder would be used in the flow definition to denote a property that the LLM must set.
     private static final String LLM_PLACEHOLDER = "...";
     private static final String LLM_LIST_PLACEHOLDER = "[\"...\"]";
+
+    // Task properties are rendered, so an expression sent by the model could read secrets. List properties are parsed as JSON before that, so escaped characters count too.
+    private static final Pattern PEBBLE_EXPRESSION = Pattern.compile("(\\{|\\\\+u007b)([{%#]|\\\\+u00(7b|25|23))", Pattern.CASE_INSENSITIVE);
 
     // Used when the task has no description
     private static final String DEFAULT_TOOL_DESCRIPTION = "This tool allows you to call a Kestra task. A Kestra task will respond with its output, which is a map of key/value pairs.";
@@ -184,16 +188,22 @@ public class KestraTask extends ToolProvider {
             try {
                 Map<String, Object> taskProperties = JacksonMapper.toMap(task);
                 Map<String, Object> arguments = MapUtils.emptyOnNull(JacksonMapper.toMap(toolExecutionRequest.arguments()));
-                arguments.forEach((name, value) ->
-                {
+                for (var argument : arguments.entrySet()) {
+                    var name = argument.getKey();
+                    var value = argument.getValue();
                     if (!parameterNames.contains(name)) {
                         // models can send arguments that are not in the schema, applying them would override what the flow sets
                         runContext.logger().warn("Ignoring the argument '{}' sent by the model: it is not a parameter of the tool '{}'.", name, toolExecutionRequest.name());
                     } else if (value != null) {
+                        if (PEBBLE_EXPRESSION.matcher(JacksonMapper.ofJson().writeValueAsString(value)).find()) {
+                            runContext.logger().warn("The tool '{}' was not run: the argument '{}' sent by the model contains a Pebble expression.", toolExecutionRequest.name(), name);
+                            // returned instead of thrown, a tool exception fails the agent
+                            return "The task was not run because the argument '" + name + "' contains a Pebble expression. Call the tool again without '{{', '{%' or '{#'.";
+                        }
                         // replace instead of merging, merging lists would keep the placeholder
                         taskProperties.put(name, value);
                     }
-                });
+                }
                 RunnableTask<?> runnable = JacksonMapper.ofJson().convertValue(taskProperties, task.getClass());
                 Output output = runnable.run(runContext);
                 if (output != null) {

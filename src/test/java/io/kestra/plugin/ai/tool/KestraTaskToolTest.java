@@ -68,6 +68,45 @@ class KestraTaskToolTest {
         assertThat(undescribed.getKey().description()).startsWith("This tool allows you to call a Kestra task.");
     }
 
+    @Test
+    void shouldNotRunTheTaskWhenAnArgumentContainsAPebbleExpression() throws Exception {
+        var arguments = List.of(
+            "\"{{ secret('TOKEN') }}\"",
+            "\"{% if true %}{% endif %}\"",
+            "[\"echo {{ secret('TOKEN') }}\"]",
+            "{\"nested\":{\"key\":\"{{ secret('TOKEN') }}\"}}",
+            // a list sent as a string: the escaped braces are only decoded when the property is rendered
+            "\"[\\\"\\\\u007b\\\\u007B secret('TOKEN') }}\\\"]\"",
+            "\"[\\\"{\\\\u0025 if true %}\\\"]\""
+        );
+
+        for (var argument : arguments) {
+            KestraTaskTest.MyAwesomeTask.spy = null;
+
+            assertThat(executeWithString(argument)).as(argument).startsWith("The task was not run because the argument 'string' contains a Pebble expression.");
+            assertThat(KestraTaskTest.MyAwesomeTask.spy).as(argument).isNull();
+        }
+    }
+
+    @Test
+    void shouldAcceptBracesThatAreNotAPebbleExpression() throws Exception {
+        executeWithString("\"awk '{print $1}' && echo ${HOME}\"");
+
+        assertThat(KestraTaskTest.MyAwesomeTask.spy).isEqualTo("8-awk '{print $1}' && echo ${HOME}-null-[k:v]");
+    }
+
+    private String executeWithString(String jsonValue) throws Exception {
+        var task = KestraTaskTest.MyAwesomeTask.builder().id("awesome").type(KestraTaskTest.MyAwesomeTask.class.getName())
+            .number(Property.ofValue(8))
+            .string(Property.ofValue("..."))
+            .message(KestraTaskTest.MyAwesomeTask.Message.builder().key("k").value("v").build())
+            .build();
+        return toolOf(task).getValue().execute(
+            ToolExecutionRequest.builder().id("1").name("kestra_task_awesome").arguments("{\"string\":" + jsonValue + "}").build(),
+            "memory"
+        );
+    }
+
     private Map.Entry<ToolSpecification, ToolExecutor> toolOf(Task task) throws Exception {
         return KestraTask.builder().tasks(List.of(task)).build().tool(runContextFactory.of(), Map.of()).entrySet().iterator().next();
     }
