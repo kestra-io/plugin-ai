@@ -6,9 +6,6 @@ import dev.langchain4j.model.chat.listener.ChatModelListener;
 import dev.langchain4j.model.chat.listener.ChatModelRequestContext;
 import dev.langchain4j.model.chat.listener.ChatModelResponseContext;
 
-/**
- * Logs chat requests and responses at INFO level, for clients without built-in logging options.
- */
 class LoggingChatModelListener implements ChatModelListener {
     private final Logger logger;
     private final boolean logRequests;

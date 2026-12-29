@@ -11,6 +11,7 @@ import java.util.List;
 import org.apache.commons.lang3.Strings;
 
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import com.oracle.bmc.ClientConfiguration;
 import com.oracle.bmc.Region;
 import com.oracle.bmc.auth.AuthenticationDetailsProvider;
 import com.oracle.bmc.auth.ConfigFileAuthenticationDetailsProvider;
@@ -88,6 +89,7 @@ import lombok.experimental.SuperBuilder;
 public class OciGenAI extends ModelProvider {
 
     private static final String DEFAULT = "DEFAULT";
+
     @Schema(
         title = "Compartment OCID",
         description = "OCID of the OCI compartment holding the generative AI model. No default: this property is required.",
@@ -123,10 +125,12 @@ public class OciGenAI extends ModelProvider {
     public ChatModel chatModel(RunContext runContext, ChatConfiguration configuration, Duration timeout, List<ChatModelListener> additionalListeners) throws IllegalVariableEvaluationException {
         var listeners = chatModelListeners(runContext, configuration, additionalListeners);
         var rModelName = runContext.render(this.getModelName()).as(String.class).orElseThrow();
+
         if (Strings.CI.contains(rModelName, "cohere")) {
-            return buildCohereChatModel(runContext, configuration, rModelName, listeners);
+            return buildCohereChatModel(runContext, configuration, rModelName, listeners, timeout);
         }
-        return buildGenAiChatModel(runContext, configuration, rModelName, listeners);
+
+        return buildGenAiChatModel(runContext, configuration, rModelName, listeners, timeout);
     }
 
     @Override
@@ -146,6 +150,7 @@ public class OciGenAI extends ModelProvider {
 
         var rLogRequests = runContext.render(configuration.getLogRequests()).as(Boolean.class).orElse(false);
         var rLogResponses = runContext.render(configuration.getLogResponses()).as(Boolean.class).orElse(false);
+
         if (rLogRequests || rLogResponses) {
             listeners.add(new LoggingChatModelListener(runContext.logger(), rLogRequests, rLogResponses));
         }
@@ -156,6 +161,7 @@ public class OciGenAI extends ModelProvider {
 
     private AuthenticationDetailsProvider createAuthProvider(final RunContext runContext) throws IllegalVariableEvaluationException {
         var configProfile = runContext.render(this.getAuthProvider()).as(String.class).orElse(DEFAULT);
+
         try {
             return new ConfigFileAuthenticationDetailsProvider(configProfile);
         } catch (final IOException e) {
@@ -163,31 +169,44 @@ public class OciGenAI extends ModelProvider {
         }
     }
 
-    private GenerativeAiInferenceClient proxiedClient(RunContext runContext) throws IllegalVariableEvaluationException {
+    private GenerativeAiInferenceClient genAiClient(RunContext runContext, Duration timeout) throws IllegalVariableEvaluationException {
+        var builder = GenerativeAiInferenceClient.builder()
+            .region(Region.fromRegionCodeOrId(runContext.render(this.getRegion()).as(String.class).orElseThrow()));
+
+        if (timeout != null) {
+            builder.configuration(ClientConfiguration.builder()
+                .readTimeoutMillis(Math.toIntExact(timeout.toMillis()))
+                .build());
+        }
+
         var rProxy = renderProxy(runContext);
-        if (rProxy == null) {
-            return null;
-        }
-        if (rProxy.type() == Proxy.Type.SOCKS) {
-            throw new IllegalArgumentException("`proxy.type: SOCKS` is not supported by provider OciGenAI: the OCI HTTP client only supports HTTP proxies. Use an HTTP proxy, or remove `proxy`.");
+
+        if (rProxy != null) {
+            if (rProxy.type() == Proxy.Type.SOCKS) {
+                throw new IllegalArgumentException("`proxy.type: SOCKS` is not supported by provider OciGenAI: the OCI HTTP client only supports HTTP proxies. Use an HTTP proxy, or remove `proxy`.");
+            }
+
+            var proxyConfiguration = ProxyConfiguration.builder()
+                .proxy(new Proxy(Proxy.Type.HTTP, new InetSocketAddress(rProxy.host(), rProxy.port())));
+
+            if (rProxy.hasCredentials()) {
+                proxyConfiguration.username(rProxy.username()).password(rProxy.password().toCharArray());
+            }
+
+            var configuration = proxyConfiguration.build();
+
+            ClientConfigurator configurator = clientBuilder ->
+                clientBuilder.property(StandardClientProperties.PROXY, configuration);
+
+            builder.clientConfigurator(configurator);
         }
 
-        var proxyConfiguration = ProxyConfiguration.builder()
-            .proxy(new Proxy(Proxy.Type.HTTP, new InetSocketAddress(rProxy.host(), rProxy.port())));
-        if (rProxy.hasCredentials()) {
-            proxyConfiguration.username(rProxy.username()).password(rProxy.password().toCharArray());
-        }
-        var configuration = proxyConfiguration.build();
-
-        ClientConfigurator configurator = builder -> builder.property(StandardClientProperties.PROXY, configuration);
-        return GenerativeAiInferenceClient.builder()
-            .region(Region.fromRegionCodeOrId(runContext.render(this.getRegion()).as(String.class).orElseThrow()))
-            .clientConfigurator(configurator)
-            .build(createAuthProvider(runContext));
+        return builder.build(createAuthProvider(runContext));
     }
 
-    private ChatModel buildGenAiChatModel(RunContext runContext, ChatConfiguration configuration, String modelName, List<ChatModelListener> listeners) throws IllegalVariableEvaluationException {
+    private ChatModel buildGenAiChatModel(RunContext runContext, ChatConfiguration configuration, String modelName, List<ChatModelListener> listeners, Duration timeout) throws IllegalVariableEvaluationException {
         var rResponseFormat = configuration.computeResponseFormatOrNull(runContext);
+
         if (rResponseFormat != null && rResponseFormat.type() == ResponseFormatType.JSON) {
             throw new IllegalArgumentException(
                 "Generic OCI GenAI models do not support JSON response format. Use a Cohere model or remove configuration.responseFormat."
@@ -198,7 +217,6 @@ public class OciGenAI extends ModelProvider {
             .modelName(modelName)
             .compartmentId(runContext.render(this.getCompartmentId()).as(String.class).orElseThrow())
             .region(Region.fromRegionCodeOrId(runContext.render(this.getRegion()).as(String.class).orElseThrow()))
-            .authProvider(createAuthProvider(runContext))
             .listeners(listeners)
             .temperature(runContext.render(configuration.getTemperature()).as(Double.class).orElse(null))
             .topP(runContext.render(configuration.getTopP()).as(Double.class).orElse(null))
@@ -209,20 +227,16 @@ public class OciGenAI extends ModelProvider {
                 .responseFormat(rResponseFormat)
                 .build());
 
-        var proxiedClient = proxiedClient(runContext);
-        if (proxiedClient != null) {
-            builder.genAiClient(proxiedClient);
-        }
+        builder.genAiClient(genAiClient(runContext, timeout));
 
         return builder.build();
     }
 
-    private ChatModel buildCohereChatModel(RunContext runContext, ChatConfiguration configuration, String modelName, List<ChatModelListener> listeners) throws IllegalVariableEvaluationException {
+    private ChatModel buildCohereChatModel(RunContext runContext, ChatConfiguration configuration, String modelName, List<ChatModelListener> listeners, Duration timeout) throws IllegalVariableEvaluationException {
         var builder = OciGenAiCohereChatModel.builder()
             .modelName(modelName)
             .compartmentId(runContext.render(this.getCompartmentId()).as(String.class).orElseThrow())
             .region(Region.fromRegionCodeOrId(runContext.render(this.getRegion()).as(String.class).orElseThrow()))
-            .authProvider(createAuthProvider(runContext))
             .listeners(listeners)
             .temperature(runContext.render(configuration.getTemperature()).as(Double.class).orElse(null))
             .topP(runContext.render(configuration.getTopP()).as(Double.class).orElse(null))
@@ -233,10 +247,7 @@ public class OciGenAI extends ModelProvider {
                 .responseFormat(configuration.computeResponseFormatOrNull(runContext))
                 .build());
 
-        var proxiedClient = proxiedClient(runContext);
-        if (proxiedClient != null) {
-            builder.genAiClient(proxiedClient);
-        }
+        builder.genAiClient(genAiClient(runContext, timeout));
 
         return builder.build();
     }
