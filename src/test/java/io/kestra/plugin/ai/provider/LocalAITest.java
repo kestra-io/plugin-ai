@@ -105,14 +105,20 @@ class LocalAITest {
     }
 
     @Test
-    void chatModel_shouldRejectTopK() {
+    void chatModel_shouldForwardTopK() throws Exception {
+        wireMock.stubFor(post(urlPathMatching(".*/chat/completions")).willReturn(okJson(RESPONSE)));
+
         var configuration = ChatConfiguration.builder()
             .topK(Property.ofValue(40))
             .build();
 
-        assertThatThrownBy(() -> localAi().chatModel(runContextFactory.of(Map.of()), configuration, Duration.ofSeconds(5)))
-            .isInstanceOf(IllegalArgumentException.class)
-            .hasMessageContaining("LocalAI does not support the topK parameter");
+        var model = localAi().chatModel(runContextFactory.of(Map.of()), configuration, Duration.ofSeconds(5));
+
+        assertThat(model.chat("Hello")).isEqualTo("Hello John");
+        wireMock.verify(
+            postRequestedFor(urlPathMatching(".*/chat/completions"))
+                .withRequestBody(matchingJsonPath("$.top_k", equalTo("40")))
+        );
     }
 
     private LocalAI localAi() {
