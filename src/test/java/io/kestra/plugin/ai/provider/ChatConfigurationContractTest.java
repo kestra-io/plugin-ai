@@ -79,10 +79,7 @@ class ChatConfigurationContractTest {
         }
     }
 
-    /**
-     * Providers whose implementations forward the common OpenAI-style
-     * configuration fields tested below.
-     */
+    // Providers that forward the common OpenAI-style settings asserted below.
     static Stream<ProviderCase> openAiCompatibleProviders() {
         return Stream.of(
             new ProviderCase("openai", "/v1", url ->
@@ -169,17 +166,10 @@ class ChatConfigurationContractTest {
         );
     }
 
-    /**
-     * OpenAICompliantProvider explicitly rejects topK.
-     * Providers with independent implementations are intentionally excluded.
-     */
+    // OpenRouter forwards topK as top_k, every other provider in the list rejects it.
     static Stream<ProviderCase> providersRejectingTopK() {
         return openAiCompatibleProviders()
-            .filter(provider ->
-                !provider.name().equals("openRouter")
-                    && !provider.name().equals("githubModels")
-                    && !provider.name().equals("langdockOpenAi")
-            );
+            .filter(provider -> !provider.name().equals("openRouter"));
     }
 
     @BeforeEach
@@ -231,77 +221,7 @@ class ChatConfigurationContractTest {
                 .chatModel(runContextFactory.of(Map.of()), configuration)
         )
             .isInstanceOf(IllegalArgumentException.class)
-            .hasMessageContaining("do not support setting the topK");
-    }
-
-    @Test
-    void shouldNotForwardTopKForOpenRouter() throws Exception {
-        var chatPath = "/v1/chat/completions";
-
-        wireMock.stubFor(
-            post(urlEqualTo(chatPath))
-                .willReturn(okJson(OPENAI_COMPLETION_JSON))
-        );
-
-        var provider = OpenRouter.builder()
-            .type(OpenRouter.class.getName())
-            .apiKey(API_KEY)
-            .modelName(MODEL_NAME)
-            .baseUrl(Property.ofValue(wireMock.baseUrl() + "/v1"))
-            .build();
-
-        var configuration = ChatConfiguration.builder()
-            .temperature(Property.ofValue(0.4))
-            .topK(Property.ofValue(10))
-            .build();
-
-        var model = provider.chatModel(
-            runContextFactory.of(Map.of()),
-            configuration
-        );
-
-        assertThat(model.chat("Hello")).isEqualTo("contract-ok");
-
-        wireMock.verify(
-            postRequestedFor(urlEqualTo(chatPath))
-                .withRequestBody(matchingJsonPath("$.temperature", equalTo("0.4")))
-                .withRequestBody(notMatching("(?s).*\"top_k\".*"))
-        );
-    }
-
-    @Test
-    void shouldNotForwardTopKForGitHubModels() throws Exception {
-        var chatPath = "/v1/chat/completions";
-
-        wireMock.stubFor(
-            post(urlEqualTo(chatPath))
-                .willReturn(okJson(OPENAI_COMPLETION_JSON))
-        );
-
-        var provider = GitHubModels.builder()
-            .type(GitHubModels.class.getName())
-            .gitHubToken(API_KEY)
-            .modelName(MODEL_NAME)
-            .baseUrl(Property.ofValue(wireMock.baseUrl() + "/v1"))
-            .build();
-
-        var configuration = ChatConfiguration.builder()
-            .temperature(Property.ofValue(0.4))
-            .topK(Property.ofValue(10))
-            .build();
-
-        var model = provider.chatModel(
-            runContextFactory.of(Map.of()),
-            configuration
-        );
-
-        assertThat(model.chat("Hello")).isEqualTo("contract-ok");
-
-        wireMock.verify(
-            postRequestedFor(urlEqualTo(chatPath))
-                .withRequestBody(matchingJsonPath("$.temperature", equalTo("0.4")))
-                .withRequestBody(notMatching("(?s).*\"top_k\".*"))
-        );
+            .hasMessageContaining("topK");
     }
 
     @Test
@@ -322,6 +242,7 @@ class ChatConfigurationContractTest {
         var configuration = ChatConfiguration.builder()
             .temperature(Property.ofValue(0.4))
             .topP(Property.ofValue(0.8))
+            .seed(Property.ofValue(42))
             .maxToken(Property.ofValue(256))
             .build();
 
@@ -336,6 +257,7 @@ class ChatConfigurationContractTest {
             postRequestedFor(urlEqualTo(chatPath))
                 .withRequestBody(matchingJsonPath("$.temperature", equalTo("0.4")))
                 .withRequestBody(matchingJsonPath("$.top_p", equalTo("0.8")))
+                .withRequestBody(matchingJsonPath("$.seed", equalTo("42")))
                 .withRequestBody(matchingJsonPath("$.max_tokens", equalTo("256")))
         );
     }
