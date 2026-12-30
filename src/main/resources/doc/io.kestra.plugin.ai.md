@@ -26,7 +26,7 @@ Set `proxy` (`type`, `address`, `port`, and optionally `username` and `password`
 
 Token and credential calls use the proxy too (Azure, watsonx.ai, and Vertex AI with a service account, user or impersonated credentials). Vertex AI Compute Engine credentials call the metadata server directly, and any other Vertex AI credential type fails the task when `proxy` is set.
 
-A task fails instead of connecting directly when `proxy` is set on a client that cannot honor it: `LocalAI` embeddings, `ZhiPuAI`, `DashScope`, the `GoogleVertexAI` image model, `Onnx`, and a `Fallback` itself (set `proxy` on each wrapped provider instead). Google Custom Search and the MCP clients have no `proxy` property, so setting one fails flow validation.
+A task fails instead of connecting directly when `proxy` is set on a client that cannot honor it: `LocalAI` embeddings, `ZhiPuAI`, `DashScope`, the `GoogleVertexAI` image model, `Onnx`, and a `Fallback` itself (set `proxy` on each wrapped provider instead). Google Custom Search, SearXNG and the MCP clients have no `proxy` property, so setting one fails flow validation.
 
 ### Ordered provider fallback
 
@@ -54,7 +54,7 @@ All tasks that generate text accept a `configuration` object (`ChatConfiguration
 
 `rag.Search` retrieves matching chunks from an embedding store — set `query` (required), `maxResults` (required), `minScore` (required), `provider` (required), and `embeddings` (required). Set `fetchType` to control output (default `NONE`; use `FETCH`, `FETCH_ONE`, or `STORE` to surface results). The output includes `results`, `uri`, and `size`.
 
-`rag.ChatCompletion` runs a retrieval-augmented chat — set `prompt` (required) and `chatProvider` (required, the LLM). Configure retrieval via `embeddings` and `embeddingProvider`, or provide `contentRetrievers` (a list of `EmbeddingStoreRetriever`, `FirecrawlWebSearch`, `SearchApiWebSearch`, or `TavilyWebSearch` retriever objects). Control retrieval with `contentRetrieverConfiguration` (defaults: `maxResults` 3, `minScore` 0.0). Optionally set `systemMessage`, `tools`, `memory`, and `chatConfiguration`.
+`rag.ChatCompletion` runs a retrieval-augmented chat — set `prompt` (required) and `chatProvider` (required, the LLM). Configure retrieval via `embeddings` and `embeddingProvider`, or provide `contentRetrievers` (a list of `EmbeddingStoreRetriever`, `FirecrawlWebSearch`, `SearchApiWebSearch`, `SearXNGWebSearch`, or `TavilyWebSearch` retriever objects). Control retrieval with `contentRetrieverConfiguration` (defaults: `maxResults` 3, `minScore` 0.0). Optionally set `systemMessage`, `tools`, `memory`, and `chatConfiguration`.
 
 ### Agent
 
@@ -106,6 +106,7 @@ All memory providers share `messages` (default 10), `ttl` (default PT1H), `memor
 Configure `tools` on chat and agent tasks with one of these subtypes:
 
 - **TavilyWebSearch** — set `apiKey` (required)
+- **SearXNGWebSearch**: set `baseUrl` (required); optionally set `maxResults` (default 3) and `parameters`. The instance needs the JSON format enabled; custom auth headers are not supported
 - **CodeExecution** — set `apiKey` (required, RapidAPI key for Judge0)
 - **FirecrawlWebSearch** — set `apiKey` (required); optionally set `scrapeContent: true` to return each result page as Markdown
 - **GoogleCustomWebSearch** — set `apiKey` and `csi` (Custom Search Engine ID, both required)
