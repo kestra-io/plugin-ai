@@ -129,12 +129,12 @@ public class OciGenAI extends ModelProvider {
     public ChatModel chatModel(RunContext runContext, ChatConfiguration configuration, Duration timeout, List<ChatModelListener> additionalListeners) throws IllegalVariableEvaluationException {
         if (configuration.getLogRequests() != null) {
             throw new IllegalArgumentException(
-                "OciGenAI models do not support setting the logRequests parameter."
+                "OciGenAI does not support configuration.logRequests: the OCI GenAI client has no request logging. Remove configuration.logRequests."
             );
         }
         if (configuration.getLogResponses() != null) {
             throw new IllegalArgumentException(
-                "OciGenAI models do not support setting the logResponses parameter."
+                "OciGenAI does not support configuration.logResponses: the OCI GenAI client has no response logging. Remove configuration.logResponses."
             );
         }
 
@@ -170,13 +170,10 @@ public class OciGenAI extends ModelProvider {
 
     private GenerativeAiInferenceClient genAiClient(RunContext runContext, Duration timeout) throws IllegalVariableEvaluationException {
         var builder = GenerativeAiInferenceClient.builder()
-            .region(Region.fromRegionCodeOrId(runContext.render(this.getRegion()).as(String.class).orElseThrow()));
-
-        if (timeout != null) {
-            builder.configuration(ClientConfiguration.builder()
+            .region(Region.fromRegionCodeOrId(runContext.render(this.getRegion()).as(String.class).orElseThrow()))
+            .configuration(ClientConfiguration.builder()
                 .readTimeoutMillis((int) Math.min(timeout.toMillis(), Integer.MAX_VALUE))
                 .build());
-        }
 
         var rProxy = renderProxy(runContext);
         if (rProxy != null) {
@@ -206,10 +203,10 @@ public class OciGenAI extends ModelProvider {
             );
         }
 
-        var builder = OciGenAiChatModel.builder()
+        return OciGenAiChatModel.builder()
             .modelName(modelName)
             .compartmentId(runContext.render(this.getCompartmentId()).as(String.class).orElseThrow())
-            .region(Region.fromRegionCodeOrId(runContext.render(this.getRegion()).as(String.class).orElseThrow()))
+            .genAiClient(genAiClient(runContext, timeout))
             .listeners(listeners)
             .temperature(runContext.render(configuration.getTemperature()).as(Double.class).orElse(null))
             .topP(runContext.render(configuration.getTopP()).as(Double.class).orElse(null))
@@ -218,18 +215,15 @@ public class OciGenAI extends ModelProvider {
             .maxTokens(runContext.render(configuration.getMaxToken()).as(Integer.class).orElse(null))
             .defaultRequestParameters(ChatRequestParameters.builder()
                 .responseFormat(rResponseFormat)
-                .build());
-
-        builder.genAiClient(genAiClient(runContext, timeout));
-
-        return builder.build();
+                .build())
+            .build();
     }
 
     private ChatModel buildCohereChatModel(RunContext runContext, ChatConfiguration configuration, String modelName, List<ChatModelListener> listeners, Duration timeout) throws IllegalVariableEvaluationException {
-        var builder = OciGenAiCohereChatModel.builder()
+        return OciGenAiCohereChatModel.builder()
             .modelName(modelName)
             .compartmentId(runContext.render(this.getCompartmentId()).as(String.class).orElseThrow())
-            .region(Region.fromRegionCodeOrId(runContext.render(this.getRegion()).as(String.class).orElseThrow()))
+            .genAiClient(genAiClient(runContext, timeout))
             .listeners(listeners)
             .temperature(runContext.render(configuration.getTemperature()).as(Double.class).orElse(null))
             .topP(runContext.render(configuration.getTopP()).as(Double.class).orElse(null))
@@ -238,10 +232,7 @@ public class OciGenAI extends ModelProvider {
             .maxTokens(runContext.render(configuration.getMaxToken()).as(Integer.class).orElse(null))
             .defaultRequestParameters(ChatRequestParameters.builder()
                 .responseFormat(configuration.computeResponseFormatOrNull(runContext))
-                .build());
-
-        builder.genAiClient(genAiClient(runContext, timeout));
-
-        return builder.build();
+                .build())
+            .build();
     }
 }

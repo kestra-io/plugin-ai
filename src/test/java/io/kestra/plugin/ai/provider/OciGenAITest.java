@@ -3,6 +3,7 @@ package io.kestra.plugin.ai.provider;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyPairGenerator;
+import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -12,6 +13,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Isolated;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import io.kestra.core.context.TestRunContextFactory;
 import io.kestra.core.junit.annotations.KestraTest;
@@ -19,6 +22,7 @@ import io.kestra.core.models.property.Property;
 import io.kestra.plugin.ai.domain.ChatConfiguration;
 
 import dev.langchain4j.model.chat.ChatModel;
+import dev.langchain4j.model.chat.listener.ChatModelListener;
 import dev.langchain4j.model.chat.request.ResponseFormat;
 import dev.langchain4j.model.chat.request.ResponseFormatType;
 import jakarta.inject.Inject;
@@ -98,29 +102,18 @@ class OciGenAITest {
             .hasMessageContaining("remove configuration.responseFormat");
     }
 
-    @Test
-    void chatModel_givenLogRequests_shouldReject() {
-        var configuration = ChatConfiguration.builder()
-            .logRequests(Property.ofValue(true))
-            .build();
+    @ParameterizedTest
+    @ValueSource(strings = {"logRequests", "logResponses"})
+    void chatModel_givenLoggingSet_shouldReject(String setting) {
+        var builder = ChatConfiguration.builder();
+        var configuration = setting.equals("logRequests")
+            ? builder.logRequests(Property.ofValue(true)).build()
+            : builder.logResponses(Property.ofValue(true)).build();
 
         for (var modelName : List.of("cohere.command-r-plus", "meta.llama-3.3-70b-instruct")) {
             assertThatThrownBy(() -> chatModel(modelName, configuration))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("logRequests");
-        }
-    }
-
-    @Test
-    void chatModel_givenLogResponses_shouldReject() {
-        var configuration = ChatConfiguration.builder()
-            .logResponses(Property.ofValue(true))
-            .build();
-
-        for (var modelName : List.of("cohere.command-r-plus", "meta.llama-3.3-70b-instruct")) {
-            assertThatThrownBy(() -> chatModel(modelName, configuration))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("logResponses");
+                .hasMessageContaining("Remove configuration." + setting);
         }
     }
 
@@ -132,18 +125,31 @@ class OciGenAITest {
         }
     }
 
+    @Test
+    void chatModel_givenTimeoutAndListeners_shouldForwardListeners() throws Exception {
+        var listener = new ChatModelListener() {};
+
+        for (var modelName : List.of("cohere.command-r-plus", "meta.llama-3.3-70b-instruct")) {
+            var model = provider(modelName).chatModel(runContextFactory.of(Map.of()), ChatConfiguration.empty(), Duration.ofSeconds(5), List.of(listener));
+
+            assertThat(model.listeners()).contains(listener).hasAtLeastOneElementOfType(TimingChatModelListener.class);
+        }
+    }
+
     private ChatModel chatModel(String modelName) throws Exception {
         return chatModel(modelName, ChatConfiguration.empty());
     }
 
     private ChatModel chatModel(String modelName, ChatConfiguration configuration) throws Exception {
-        var provider = OciGenAI.builder()
+        return provider(modelName).chatModel(runContextFactory.of(Map.of()), configuration);
+    }
+
+    private OciGenAI provider(String modelName) {
+        return OciGenAI.builder()
             .type(OciGenAI.class.getName())
             .modelName(Property.ofValue(modelName))
             .compartmentId(Property.ofValue("ocid1.compartment.oc1..aaaaaaaatest"))
             .region(Property.ofValue("us-chicago-1"))
             .build();
-
-        return provider.chatModel(runContextFactory.of(Map.of()), configuration);
     }
 }
