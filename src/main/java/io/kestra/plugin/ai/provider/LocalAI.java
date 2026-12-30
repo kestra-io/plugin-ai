@@ -1,6 +1,7 @@
 package io.kestra.plugin.ai.provider;
 
 import java.time.Duration;
+import java.util.Map;
 
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 
@@ -33,7 +34,7 @@ import io.kestra.core.models.annotations.PluginProperty;
 @JsonDeserialize
 @Schema(
     title = "Use LocalAI OpenAI-compatible server",
-    description = "Targets a self-hosted LocalAI instance via its OpenAI-compatible API for chat/embeddings/images. Set `baseUrl` if your server is not on the default."
+    description = "Targets a self-hosted LocalAI instance via its OpenAI-compatible API for chat/embeddings/images. Set `baseUrl` if your server is not on the default. `topK` is forwarded as `top_k` when configured."
 )
 @Plugin(
     examples = {
@@ -85,6 +86,8 @@ public class LocalAI extends ModelProvider {
 
     @Override
     public ChatModel chatModel(RunContext runContext, ChatConfiguration configuration, Duration timeout) throws IllegalVariableEvaluationException {
+        var rTopK = runContext.render(configuration.getTopK()).as(Integer.class).orElse(null);
+
         if (configuration.computeResponseFormat(runContext).type() == ResponseFormatType.JSON) {
             throw new IllegalArgumentException(
                 "LocalAI does not support a JSON response format: remove configuration.responseFormat or set its type to TEXT. "
@@ -102,6 +105,10 @@ public class LocalAI extends ModelProvider {
             .logResponses(runContext.render(configuration.getLogResponses()).as(Boolean.class).orElse(false))
             .maxTokens(runContext.render(configuration.getMaxToken()).as(Integer.class).orElse(null))
             .timeout(timeout);
+
+        if (rTopK != null) {
+            chatModelBuilder.customParameters(Map.of("top_k", rTopK));
+        }
 
         var httpClientBuilder = buildHttpClientBuilder(runContext);
         if (httpClientBuilder != null) {

@@ -4,6 +4,7 @@ import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.net.ProxySelector;
 import java.net.http.HttpClient;
+import java.time.Duration;
 
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.ibm.watsonx.ai.core.auth.ibmcloud.IBMCloudAuthenticator;
@@ -36,7 +37,7 @@ import io.kestra.core.models.annotations.PluginProperty;
 @JsonDeserialize
 @Schema(
     title = "Use IBM watsonx.ai models",
-    description = "Calls IBM watsonx.ai chat/embedding endpoints with API key and project ID. Ensure the selected model ID is available in the configured project."
+    description = "Calls IBM watsonx.ai chat/embedding endpoints with API key and project ID. Ensure the selected model ID is available in the configured project. `topK` is not supported."
 )
 @Plugin(
     examples = {
@@ -90,7 +91,18 @@ public class WatsonxAI extends ModelProvider {
 
     @Override
     public ChatModel chatModel(RunContext runContext, ChatConfiguration configuration) throws IllegalVariableEvaluationException {
+        return chatModel(runContext, configuration, null);
+    }
+
+    // The base class routes the four-argument overload here, so this is the one that has to apply the task timeout.
+    @Override
+    public ChatModel chatModel(RunContext runContext, ChatConfiguration configuration, Duration timeout) throws IllegalVariableEvaluationException {
+        if (configuration.getTopK() != null) {
+            throw new IllegalArgumentException("WatsonxAI does not support the topK parameter: remove configuration.topK.");
+        }
+
         var builder = WatsonxChatModel.builder()
+            .timeout(timeout)
             .baseUrl(runContext.render(this.baseUrl).as(String.class).orElse(null))
             .projectId(runContext.render(this.projectId).as(String.class).orElseThrow())
             .modelName(runContext.render(this.getModelName()).as(String.class).orElse("ibm/granite-3-3-8b-instruct"))

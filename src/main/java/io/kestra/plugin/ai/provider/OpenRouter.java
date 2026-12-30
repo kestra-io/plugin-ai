@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 
@@ -37,7 +38,7 @@ import io.kestra.core.models.annotations.PluginProperty;
 @JsonDeserialize
 @Schema(
     title = "Use OpenRouter models",
-    description = "Routes requests through OpenRouter’s multi-model API using your API key. Supports chat/embedding/image models exposed by OpenRouter; honor provider-specific safety/usage limits."
+    description = "Routes requests through OpenRouter’s multi-model API using your API key. Supports chat/embedding/image models exposed by OpenRouter; honor provider-specific safety/usage limits. `topK` is forwarded as `top_k` when configured."
 )
 @Plugin(
     examples = {
@@ -92,6 +93,8 @@ public class OpenRouter extends ModelProvider {
 
     @Override
     public ChatModel chatModel(RunContext runContext, ChatConfiguration configuration, Duration timeout, List<ChatModelListener> additionalListeners) throws IllegalVariableEvaluationException {
+        var rTopK = runContext.render(configuration.getTopK()).as(Integer.class).orElse(null);
+
         var allListeners = new ArrayList<ChatModelListener>();
         allListeners.add(new TimingChatModelListener());
         allListeners.addAll(additionalListeners);
@@ -111,6 +114,10 @@ public class OpenRouter extends ModelProvider {
             .listeners(allListeners)
             .maxCompletionTokens(runContext.render(configuration.getMaxToken()).as(Integer.class).orElse(null))
             .timeout(timeout);
+
+        if (rTopK != null) {
+            chatModelBuilder.customParameters(Map.of("top_k", rTopK));
+        }
 
         var httpClientBuilder = buildHttpClientBuilder(runContext);
         if (httpClientBuilder != null) {

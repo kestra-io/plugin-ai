@@ -104,6 +104,23 @@ class LocalAITest {
             .hasMessageContaining("remove configuration.responseFormat");
     }
 
+    @Test
+    void chatModel_shouldForwardTopK() throws Exception {
+        wireMock.stubFor(post(urlPathMatching(".*/chat/completions")).willReturn(okJson(RESPONSE)));
+
+        var configuration = ChatConfiguration.builder()
+            .topK(Property.ofValue(40))
+            .build();
+
+        var model = localAi().chatModel(runContextFactory.of(Map.of()), configuration, Duration.ofSeconds(5));
+
+        assertThat(model.chat("Hello")).isEqualTo("Hello John");
+        wireMock.verify(
+            postRequestedFor(urlPathMatching(".*/chat/completions"))
+                .withRequestBody(matchingJsonPath("$.top_k", equalTo("40")))
+        );
+    }
+
     private LocalAI localAi() {
         return LocalAI.builder()
             .type(LocalAI.class.getName())
