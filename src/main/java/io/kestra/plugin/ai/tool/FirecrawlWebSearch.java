@@ -6,18 +6,20 @@ import java.util.Map;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 
 import io.kestra.core.exceptions.IllegalVariableEvaluationException;
+import io.kestra.core.http.client.configurations.ProxyConfiguration;
 import io.kestra.core.models.annotations.Example;
 import io.kestra.core.models.annotations.Plugin;
 import io.kestra.core.models.annotations.PluginProperty;
 import io.kestra.core.models.property.Property;
 import io.kestra.core.runners.RunContext;
+import io.kestra.plugin.ai.http.ApacheHttpClientBuilder;
+import io.kestra.plugin.ai.http.ProxySettings;
 import io.kestra.plugin.ai.domain.ToolProvider;
 import io.kestra.plugin.ai.tool.internal.FirecrawlWebSearchEngines;
+import io.kestra.plugin.ai.tool.internal.WebSearchToolUtils;
 
 import dev.langchain4j.agent.tool.ToolSpecification;
 import dev.langchain4j.service.tool.ToolExecutor;
-import dev.langchain4j.web.search.WebSearchEngine;
-import dev.langchain4j.web.search.WebSearchRequest;
 import dev.langchain4j.web.search.WebSearchTool;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Max;
@@ -161,6 +163,14 @@ public class FirecrawlWebSearch extends ToolProvider {
     @PluginProperty(group = "execution")
     private Property<Duration> timeout;
 
+    @Schema(
+        title = "Proxy configuration",
+        description = ProxySettings.DESCRIPTION,
+        example = ProxySettings.EXAMPLE
+    )
+    @PluginProperty(group = "connection")
+    private ProxyConfiguration proxy;
+
     @Override
     public Map<ToolSpecification, ToolExecutor> tool(RunContext runContext, Map<String, Object> additionalVariables) throws IllegalVariableEvaluationException {
         var searchEngine = FirecrawlWebSearchEngines.buildEngine(
@@ -169,14 +179,13 @@ public class FirecrawlWebSearch extends ToolProvider {
             runContext.render(this.location).as(String.class, additionalVariables).orElse(null),
             runContext.render(this.timeBasedFilter).as(String.class, additionalVariables).orElse(null),
             runContext.render(this.baseUrl).as(String.class, additionalVariables).orElse(null),
-            runContext.render(this.timeout).as(Duration.class, additionalVariables).orElse(null)
+            runContext.render(this.timeout).as(Duration.class, additionalVariables).orElse(null),
+            ApacheHttpClientBuilder.forProxy(runContext, proxy)
         );
         var rMaxResults = FirecrawlWebSearchEngines.checkMaxResults(runContext.render(this.maxResults).as(Integer.class, additionalVariables).orElse(5));
 
         // WebSearchTool sends no result count, so Firecrawl would return its default of 10 results per search
-        WebSearchEngine cappedSearchEngine = request -> searchEngine.search(
-            WebSearchRequest.builder().searchTerms(request.searchTerms()).maxResults(rMaxResults).build()
-        );
+        var cappedSearchEngine = WebSearchToolUtils.withMaxResults(searchEngine, rMaxResults, 100);
 
         return extract(new WebSearchTool(cappedSearchEngine));
     }

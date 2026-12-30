@@ -5,11 +5,14 @@ import java.time.Duration;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 
 import io.kestra.core.exceptions.IllegalVariableEvaluationException;
+import io.kestra.core.http.client.configurations.ProxyConfiguration;
 import io.kestra.core.models.annotations.Example;
 import io.kestra.core.models.annotations.Plugin;
 import io.kestra.core.models.annotations.PluginProperty;
 import io.kestra.core.models.property.Property;
 import io.kestra.core.runners.RunContext;
+import io.kestra.plugin.ai.http.ApacheHttpClientBuilder;
+import io.kestra.plugin.ai.http.ProxySettings;
 import io.kestra.plugin.ai.domain.ContentRetrieverProvider;
 import io.kestra.plugin.ai.tool.internal.FirecrawlWebSearchEngines;
 
@@ -120,6 +123,14 @@ public class FirecrawlWebSearch extends ContentRetrieverProvider {
     @PluginProperty(group = "execution")
     private Property<Duration> timeout;
 
+    @Schema(
+        title = "Proxy configuration",
+        description = ProxySettings.DESCRIPTION,
+        example = ProxySettings.EXAMPLE
+    )
+    @PluginProperty(group = "connection")
+    private ProxyConfiguration proxy;
+
     @Override
     public ContentRetriever contentRetriever(RunContext runContext) throws IllegalVariableEvaluationException {
         var searchEngine = FirecrawlWebSearchEngines.buildEngine(
@@ -128,7 +139,8 @@ public class FirecrawlWebSearch extends ContentRetrieverProvider {
             runContext.render(this.location).as(String.class).orElse(null),
             runContext.render(this.timeBasedFilter).as(String.class).orElse(null),
             runContext.render(this.baseUrl).as(String.class).orElse(null),
-            runContext.render(this.timeout).as(Duration.class).orElse(null)
+            runContext.render(this.timeout).as(Duration.class).orElse(null),
+            ApacheHttpClientBuilder.forProxy(runContext, proxy)
         );
         return WebSearchContentRetriever.builder()
             .webSearchEngine(searchEngine)

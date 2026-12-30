@@ -150,6 +150,7 @@ public class DashScope extends ModelProvider {
         Float fTemperature = rTemperature != null ? rTemperature.floatValue() : null;
         var rProviderMaxTokens = runContext.render(this.maxTokens).as(Integer.class).orElse(null);
         var rMaxTokens = runContext.render(configuration.getMaxToken()).as(Integer.class).orElse(rProviderMaxTokens);
+        rejectProxy(runContext, "DashScope", "the underlying client cannot route requests through a proxy.");
         return QwenChatModel.builder()
             .baseUrl(runContext.render(baseUrl).as(String.class).orElse(null))
             .apiKey(runContext.render(this.apiKey).as(String.class).orElseThrow())
@@ -172,6 +173,7 @@ public class DashScope extends ModelProvider {
 
     @Override
     public ImageModel imageModel(RunContext runContext) throws IllegalVariableEvaluationException {
+        rejectProxy(runContext, "DashScope", "the underlying client cannot route requests through a proxy.");
         return WanxImageModel.builder()
             .modelName(
                 runContext.render(this.getModelName()).as(String.class).orElse(WanxModelName.WANX_V1)
@@ -184,6 +186,7 @@ public class DashScope extends ModelProvider {
     @Override
     public EmbeddingModel embeddingModel(RunContext runContext)
         throws IllegalVariableEvaluationException {
+        rejectProxy(runContext, "DashScope", "the underlying client cannot route requests through a proxy.");
         return QwenEmbeddingModel.builder()
             .modelName(
                 runContext

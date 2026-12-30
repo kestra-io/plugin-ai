@@ -3,10 +3,13 @@ package io.kestra.plugin.ai.retriever;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 
 import io.kestra.core.exceptions.IllegalVariableEvaluationException;
+import io.kestra.core.http.client.configurations.ProxyConfiguration;
 import io.kestra.core.models.annotations.Example;
 import io.kestra.core.models.annotations.Plugin;
 import io.kestra.core.models.property.Property;
 import io.kestra.core.runners.RunContext;
+import io.kestra.plugin.ai.http.ApacheHttpClientBuilder;
+import io.kestra.plugin.ai.http.ProxySettings;
 import io.kestra.plugin.ai.domain.ContentRetrieverProvider;
 
 import dev.langchain4j.rag.content.retriever.ContentRetriever;
@@ -76,11 +79,24 @@ public class TavilyWebSearch extends ContentRetrieverProvider {
     @PluginProperty(group = "main")
     private Property<Integer> maxResults = Property.ofValue(3);
 
+    @Schema(
+        title = "Proxy configuration",
+        description = ProxySettings.DESCRIPTION,
+        example = ProxySettings.EXAMPLE
+    )
+    @PluginProperty(group = "connection")
+    private ProxyConfiguration proxy;
+
     @Override
     public ContentRetriever contentRetriever(RunContext runContext) throws IllegalVariableEvaluationException {
-        final WebSearchEngine searchEngine = TavilyWebSearchEngine.builder()
-            .apiKey(runContext.render(this.apiKey).as(String.class).orElseThrow())
-            .build();
+        var searchEngineBuilder = TavilyWebSearchEngine.builder()
+            .apiKey(runContext.render(this.apiKey).as(String.class).orElseThrow());
+
+        var httpClientBuilder = ApacheHttpClientBuilder.forProxy(runContext, proxy);
+        if (httpClientBuilder != null) {
+            searchEngineBuilder.httpClientBuilder(httpClientBuilder);
+        }
+        final WebSearchEngine searchEngine = searchEngineBuilder.build();
         return WebSearchContentRetriever.builder()
             .webSearchEngine(searchEngine)
             .maxResults(runContext.render(this.maxResults).as(Integer.class).orElse(3))

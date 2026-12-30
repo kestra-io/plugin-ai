@@ -3,7 +3,11 @@ package io.kestra.plugin.ai.provider;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyPairGenerator;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Base64;
+import java.util.Date;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.stream.IntStream;
@@ -14,6 +18,8 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.parallel.ResourceLock;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.google.auth.oauth2.AccessToken;
+import com.google.auth.oauth2.GoogleCredentials;
 import com.google.auth.oauth2.ImpersonatedCredentials;
 import com.google.auth.oauth2.ServiceAccountCredentials;
 import com.google.genai.types.HttpOptions;
@@ -25,18 +31,24 @@ import io.kestra.core.models.validations.ModelValidator;
 import io.kestra.core.serializers.JacksonMapper;
 import io.kestra.plugin.ai.VertexAITestEnv;
 import io.kestra.plugin.ai.domain.ChatConfiguration;
+import io.kestra.plugin.gcp.shared.CredentialService;
 
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.exception.RateLimitException;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.request.ResponseFormatType;
 import dev.langchain4j.model.google.genai.GoogleGenAiEmbeddingModel;
+import dev.langchain4j.model.google.genai.GoogleGenAiImageModel;
+import dev.langchain4j.model.image.ImageModel;
 import jakarta.inject.Inject;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.abort;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.spy;
 
 @ResourceLock("kestra-h2-flyway")
 @KestraTest
@@ -131,7 +143,7 @@ class GoogleVertexAITest {
     void imageModel_shouldRejectServiceAccount() throws Exception {
         var provider = GoogleVertexAI.builder()
             .type(GoogleVertexAI.class.getName())
-            .modelName(Property.ofValue("imagen-3.0-generate-002"))
+            .modelName(Property.ofValue("gemini-3.1-flash-lite-image"))
             .projectId(Property.ofValue("my-project"))
             .serviceAccount(Property.ofValue(serviceAccountJson()))
             .build();
@@ -339,29 +351,54 @@ class GoogleVertexAITest {
     }
 
     @Test
-    void endpoint_shouldResolveForImageModels() throws Exception {
-        var runContext = runContextFactory.of(Map.of());
-        var provider = GoogleVertexAI.builder()
-            .type(GoogleVertexAI.class.getName())
-            .modelName(Property.ofValue("imagen-3.0-generate-002"))
-            .build();
-        var providerWithEndpoint = GoogleVertexAI.builder()
-            .type(GoogleVertexAI.class.getName())
-            .modelName(Property.ofValue("imagen-3.0-generate-002"))
-            .endpoint(Property.ofValue("europe-west1-aiplatform.googleapis.com:443"))
-            .build();
+    void imageModel_shouldRejectImagenModels() {
+        for (var modelName : List.of("imagen-4.0-generate-001", "publishers/google/models/imagen-3.0-generate-002")) {
+            var provider = GoogleVertexAI.builder()
+                .type(GoogleVertexAI.class.getName())
+                .modelName(Property.ofValue(modelName))
+                .location(Property.ofValue("us-central1"))
+                .build();
 
-        assertThat(provider.endpoint(runContext, "global")).isEqualTo("aiplatform.googleapis.com:443");
-        assertThat(provider.endpoint(runContext, "us-central1")).isNull();
-        assertThat(providerWithEndpoint.endpoint(runContext, "global")).isEqualTo("europe-west1-aiplatform.googleapis.com:443");
+            assertThatThrownBy(() -> provider.imageModel(runContextFactory.of(Map.of())))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Google shut down the Imagen models on 30 June 2026. Use a Gemini image model such as `gemini-3.1-flash-lite-image` with `location: global`.");
+        }
     }
 
     @Test
-    void isGlobal_shouldIgnoreCase() {
-        assertThat(GoogleVertexAI.isGlobal("global")).isTrue();
-        assertThat(GoogleVertexAI.isGlobal("GLOBAL")).isTrue();
-        assertThat(GoogleVertexAI.isGlobal("us-central1")).isFalse();
-        assertThat(GoogleVertexAI.isGlobal(null)).isFalse();
+    void imageModel_shouldUseRegionalEndpointForRegionalLocation() throws Exception {
+        // The only Gemini image model still served in a single region
+        var imageModel = imageModel("gemini-2.5-flash-image", "europe-west1", null);
+
+        assertThat(imageModel).isInstanceOf(GoogleGenAiImageModel.class);
+        assertThat(sdkField(imageModel, "client.apiClient.vertexAI")).isEqualTo(true);
+        assertThat(sdkField(imageModel, "client.apiClient.project")).isEqualTo(Optional.of("my-project"));
+        assertThat(baseUrl(imageModel)).contains("https://europe-west1-aiplatform.googleapis.com");
+    }
+
+    @Test
+    void imageModel_shouldUseGlobalEndpointForGlobalLocation() throws Exception {
+        assertThat(baseUrl(imageModel("gemini-3.1-flash-lite-image", "global", null))).contains("https://aiplatform.googleapis.com");
+    }
+
+    @Test
+    void imageModel_shouldPreferExplicitEndpointOverGlobalLocation() throws Exception {
+        var imageModel = imageModel("gemini-3.1-flash-lite-image", "global", "europe-west1-aiplatform.googleapis.com:443");
+
+        assertThat(baseUrl(imageModel)).contains("https://europe-west1-aiplatform.googleapis.com");
+    }
+
+    private ImageModel imageModel(String modelName, String location, String endpoint) throws Exception {
+        var provider = withFakeCredentials(
+            GoogleVertexAI.builder()
+                .type(GoogleVertexAI.class.getName())
+                .modelName(Property.ofValue(modelName))
+                .location(Property.ofValue(location))
+                .endpoint(endpoint == null ? null : Property.ofValue(endpoint))
+                .build()
+        );
+
+        return provider.imageModel(runContextFactory.of(Map.of()));
     }
 
     @Test
@@ -408,6 +445,15 @@ class GoogleVertexAITest {
             .location(Property.ofValue(location))
             .serviceAccount(Property.ofValue(credentials))
             .build();
+    }
+
+    // Image models only accept Application Default Credentials, which a test cannot provide
+    static GoogleVertexAI withFakeCredentials(GoogleVertexAI provider) throws Exception {
+        var credentials = GoogleCredentials.create(new AccessToken("test-token", Date.from(Instant.now().plus(Duration.ofHours(1)))));
+        var spied = spy(provider);
+        doReturn(new CredentialService.GcpConnection(credentials, Property.ofValue("my-project"))).when(spied).connection(any());
+
+        return spied;
     }
 
     private static Optional<String> baseUrl(Object model) {

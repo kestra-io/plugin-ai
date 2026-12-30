@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 
@@ -15,7 +16,6 @@ import io.kestra.core.runners.RunContext;
 import io.kestra.plugin.ai.domain.ChatConfiguration;
 import io.kestra.plugin.ai.domain.ModelProvider;
 
-import dev.langchain4j.http.client.jdk.JdkHttpClientBuilder;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.listener.ChatModelListener;
 import dev.langchain4j.model.embedding.EmbeddingModel;
@@ -38,7 +38,7 @@ import io.kestra.core.models.annotations.PluginProperty;
 @JsonDeserialize
 @Schema(
     title = "Use OpenRouter models",
-    description = "Routes requests through OpenRouter’s multi-model API using your API key. Supports chat/embedding/image models exposed by OpenRouter; honor provider-specific safety/usage limits."
+    description = "Routes requests through OpenRouter’s multi-model API using your API key. Supports chat/embedding/image models exposed by OpenRouter; honor provider-specific safety/usage limits. `topK` is forwarded as `top_k` when configured."
 )
 @Plugin(
     examples = {
@@ -93,6 +93,8 @@ public class OpenRouter extends ModelProvider {
 
     @Override
     public ChatModel chatModel(RunContext runContext, ChatConfiguration configuration, Duration timeout, List<ChatModelListener> additionalListeners) throws IllegalVariableEvaluationException {
+        var rTopK = runContext.render(configuration.getTopK()).as(Integer.class).orElse(null);
+
         var allListeners = new ArrayList<ChatModelListener>();
         allListeners.add(new TimingChatModelListener());
         allListeners.addAll(additionalListeners);
@@ -113,7 +115,11 @@ public class OpenRouter extends ModelProvider {
             .maxCompletionTokens(runContext.render(configuration.getMaxToken()).as(Integer.class).orElse(null))
             .timeout(timeout);
 
-        JdkHttpClientBuilder httpClientBuilder = buildHttpClientWithPemIfAvailable(runContext);
+        if (rTopK != null) {
+            chatModelBuilder.customParameters(Map.of("top_k", rTopK));
+        }
+
+        var httpClientBuilder = buildHttpClientBuilder(runContext);
         if (httpClientBuilder != null) {
             chatModelBuilder.httpClientBuilder(httpClientBuilder);
         }
@@ -123,11 +129,17 @@ public class OpenRouter extends ModelProvider {
 
     @Override
     public ImageModel imageModel(RunContext runContext) throws IllegalVariableEvaluationException {
-        return OpenAiImageModel.builder()
+        var imageModelBuilder = OpenAiImageModel.builder()
             .modelName(runContext.render(this.getModelName()).as(String.class).orElseThrow())
             .apiKey(runContext.render(this.apiKey).as(String.class).orElseThrow())
-            .baseUrl(runContext.render(baseUrl).as(String.class).orElse(BASE_URL))
-            .build();
+            .baseUrl(runContext.render(baseUrl).as(String.class).orElse(BASE_URL));
+
+        var httpClientBuilder = buildHttpClientBuilder(runContext);
+        if (httpClientBuilder != null) {
+            imageModelBuilder.httpClientBuilder(httpClientBuilder);
+        }
+
+        return imageModelBuilder.build();
     }
 
     @Override
@@ -137,7 +149,7 @@ public class OpenRouter extends ModelProvider {
             .apiKey(runContext.render(this.apiKey).as(String.class).orElseThrow())
             .baseUrl(runContext.render(baseUrl).as(String.class).orElse(BASE_URL));
 
-        JdkHttpClientBuilder httpClientBuilder = buildHttpClientWithPemIfAvailable(runContext);
+        var httpClientBuilder = buildHttpClientBuilder(runContext);
         if (httpClientBuilder != null) {
             embeddingModelBuilder.httpClientBuilder(httpClientBuilder);
         }

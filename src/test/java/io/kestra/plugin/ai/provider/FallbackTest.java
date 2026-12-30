@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 
 import io.kestra.core.context.TestRunContextFactory;
 import io.kestra.core.junit.annotations.KestraTest;
+import io.kestra.core.http.client.configurations.ProxyConfiguration;
 import io.kestra.core.models.property.Property;
 import io.kestra.core.runners.RunContext;
 import io.kestra.core.serializers.JacksonMapper;
@@ -115,10 +116,15 @@ class FallbackTest {
         assertOuterConnectionPropertyRejected(fallbackWithProvider().caPem(Property.ofValue("ca-pem")).build());
     }
 
+    @Test
+    void rejectsOuterProxyBeforeConstructingChildChatModels() {
+        assertOuterConnectionPropertyRejected(fallbackWithProvider().proxy(ProxyConfiguration.builder().type(Property.ofValue(java.net.Proxy.Type.HTTP)).address(Property.ofValue("proxy.example.com")).port(Property.ofValue(3128)).build()).build());
+    }
+
     private void assertOuterConnectionPropertyRejected(Fallback fallback) {
         assertThatThrownBy(() -> fallback.chatModel(runContextFactory.of(), ChatConfiguration.empty()))
             .isInstanceOf(IllegalArgumentException.class)
-            .hasMessageContaining("Fallback does not use outer `baseUrl`, `clientPem`, or `caPem`")
+            .hasMessageContaining("Fallback does not use outer `baseUrl`, `clientPem`, `caPem`, or `proxy`")
             .hasMessageContaining("appropriate nested provider instead");
     }
 

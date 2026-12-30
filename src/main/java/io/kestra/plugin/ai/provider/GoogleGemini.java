@@ -16,7 +16,6 @@ import io.kestra.core.runners.RunContext;
 import io.kestra.plugin.ai.domain.ChatConfiguration;
 import io.kestra.plugin.ai.domain.ModelProvider;
 
-import dev.langchain4j.http.client.jdk.JdkHttpClientBuilder;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.listener.ChatModelListener;
 import dev.langchain4j.model.embedding.EmbeddingModel;
@@ -179,7 +178,7 @@ public class GoogleGemini extends ModelProvider {
             chatModelBuilder.apiKey(rApiKey);
         }
 
-        JdkHttpClientBuilder httpClientBuilder = buildHttpClientWithPemIfAvailable(runContext);
+        var httpClientBuilder = buildHttpClientBuilder(runContext);
         if (httpClientBuilder != null) {
             chatModelBuilder.httpClientBuilder(httpClientBuilder);
         }
@@ -215,6 +214,11 @@ public class GoogleGemini extends ModelProvider {
                 .maxRetries(runContext.render(this.embeddingModelConfiguration.maxRetries).as(Integer.class).orElse(null))
                 .outputDimensionality(runContext.render(this.embeddingModelConfiguration.outputDimensionality).as(Integer.class).orElse(null))
                 .timeout(runContext.render(this.embeddingModelConfiguration.timeout).as(Duration.class).orElse(null));
+        }
+
+        var httpClientBuilder = buildHttpClientBuilder(runContext);
+        if (httpClientBuilder != null) {
+            builder.httpClientBuilder(httpClientBuilder);
         }
 
         return builder.build();

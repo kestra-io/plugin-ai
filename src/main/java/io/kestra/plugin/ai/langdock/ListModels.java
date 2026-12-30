@@ -17,6 +17,7 @@ import io.kestra.core.http.HttpResponse;
 import io.kestra.core.http.client.HttpClient;
 import io.kestra.core.http.client.HttpClientResponseException;
 import io.kestra.core.http.client.configurations.HttpConfiguration;
+import io.kestra.core.http.client.configurations.ProxyConfiguration;
 import io.kestra.core.http.client.configurations.TimeoutConfiguration;
 import io.kestra.core.models.annotations.Example;
 import io.kestra.core.models.annotations.Plugin;
@@ -26,6 +27,7 @@ import io.kestra.core.models.tasks.RunnableTask;
 import io.kestra.core.models.tasks.Task;
 import io.kestra.core.runners.RunContext;
 import io.kestra.core.serializers.JacksonMapper;
+import io.kestra.plugin.ai.http.ProxySettings;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
@@ -121,6 +123,14 @@ public class ListModels extends Task implements RunnableTask<ListModels.Output> 
     @PluginProperty(group = "connection")
     private Property<String> baseUrl;
 
+    @Schema(
+        title = "Proxy configuration",
+        description = ProxySettings.DESCRIPTION,
+        example = ProxySettings.EXAMPLE
+    )
+    @PluginProperty(group = "connection")
+    private ProxyConfiguration proxy;
+
     @Override
     public Output run(RunContext runContext) throws Exception {
         String rApiKey = runContext.render(this.apiKey).as(String.class)
@@ -139,6 +149,7 @@ public class ListModels extends Task implements RunnableTask<ListModels.Output> 
                     .connectTimeout(Property.ofValue(Duration.ofSeconds(10)))
                     .readIdleTimeout(Property.ofValue(Duration.ofSeconds(30)))
                     .build())
+                .proxy(proxy)
                 .build())
             .build()) {
 

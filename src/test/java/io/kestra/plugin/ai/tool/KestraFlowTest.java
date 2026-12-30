@@ -629,7 +629,8 @@ class KestraFlowTest {
         assertThatThrownBy(() -> tool.tool(runContextFactory.of(), Map.of()))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("Authentication failed")
-            .hasMessageContaining("hello-world");
+            .hasMessageContaining("hello-world")
+            .hasMessageContaining("default SDK credentials");
     }
 
     @Test
@@ -640,7 +641,8 @@ class KestraFlowTest {
 
         assertThatThrownBy(() -> tool.tool(runContextFactory.of(), Map.of()))
             .isInstanceOf(IllegalArgumentException.class)
-            .hasMessageContaining("Not authorized");
+            .hasMessageContaining("Not authorized")
+            .hasMessageContaining("default SDK credentials");
     }
 
     @Test
@@ -692,9 +694,13 @@ class KestraFlowTest {
 
         assertThatThrownBy(() -> tool.tool(runContextFactory.of(), Map.of()))
             .isInstanceOf(IllegalArgumentException.class)
-            .hasMessageContaining("No authentication method provided");
+            .hasMessage("No Kestra API credentials found for this tool. Set the `auth` property of the tool, "
+                + "or set default SDK credentials on the namespace or the tenant (Enterprise Edition) or with the `kestra.tasks.sdk.authentication` "
+                + "configuration properties. To call a Kestra API that requires no authentication, set `auth.auto` to false. "
+                + "See https://kestra.io/docs/configuration/sdk-credentials");
         assertThat(requestCount).hasValue(0);
     }
+
     @Test
     void shouldReportAMissingInputAsAnArgumentsProblem() throws Exception {
         stubFlowResponses.put("/api/v1/main/flows/company.team/hello-world",

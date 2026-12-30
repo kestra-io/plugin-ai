@@ -16,6 +16,7 @@ import java.net.URI;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.stream.Collectors;
 
 public final class CompletionInputContentUtils {
     private static final String PDF_MIME_TYPE = "application/pdf";
@@ -41,6 +42,23 @@ public final class CompletionInputContentUtils {
         }
 
         return UserMessage.userMessage(contents);
+    }
+
+    /**
+     * Text of the input, for checks that run before the {@link UserMessage} is built:
+     * the prompt, or the joined {@code TEXT} content blocks when no prompt is set.
+     */
+    public static String inputText(@Nullable String prompt, @Nullable List<ChatMessage.ContentBlock> contentBlocks) {
+        if (prompt != null && !prompt.isBlank()) {
+            return prompt;
+        }
+        if (contentBlocks == null) {
+            return "";
+        }
+        return contentBlocks.stream()
+            .filter(block -> block.effectiveType() == ChatMessage.ContentBlock.Type.TEXT && block.text() != null)
+            .map(ChatMessage.ContentBlock::text)
+            .collect(Collectors.joining("\n"));
     }
 
     public static void validatePromptInput(String taskName, @Nullable String prompt, @Nullable List<ChatMessage.ContentBlock> contentBlocks) {

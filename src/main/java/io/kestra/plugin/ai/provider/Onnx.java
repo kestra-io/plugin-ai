@@ -80,7 +80,7 @@ import lombok.experimental.SuperBuilder;
     title = "Compute embeddings in-process with an ONNX model",
     description = """
         Runs a BERT-style sentence-embedding model exported to ONNX (for example all-MiniLM, BGE or E5) inside the Kestra worker with ONNX Runtime on CPU: no API key and no model server. \
-        Provide the `.onnx` model file and its Hugging Face `tokenizer.json`; `modelName` is only used as a label, and `baseUrl`, `clientPem` and `caPem` are ignored since nothing is called over the network. \
+        Provide the `.onnx` model file and its Hugging Face `tokenizer.json`; `modelName` is only used as a label, and `baseUrl`, `clientPem` and `caPem` are ignored since nothing is called over the network, and `proxy` is rejected for the same reason. \
         Embeddings only: chat completion and image generation are not supported. \
         A loaded model stays in the worker's memory and is reused by every task that provides the same model and tokenizer files; it is unloaded after about 10 minutes without use. \
         Each worker keeps at most 2 models loaded between embedding calls (each distinct model, tokenizer and `poolingMode` combination counts as one): loading another one unloads the least recently used model as soon as no running call uses it, and that model is loaded again on its next use. \
@@ -214,6 +214,7 @@ public class Onnx extends ModelProvider {
 
     @Override
     public EmbeddingModel embeddingModel(RunContext runContext) throws IllegalVariableEvaluationException {
+        rejectProxy(runContext, "Onnx", "it runs the model in-process and makes no network calls.");
         var rPoolingMode = runContext.render(poolingMode).as(PoolingMode.class).orElse(PoolingMode.MEAN);
         var maxLoadedModels = maxLoadedModels(runContext);
         var modelFile = copyToWorkingDir(runContext, modelUri, ".onnx");

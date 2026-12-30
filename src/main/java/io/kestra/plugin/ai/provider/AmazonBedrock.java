@@ -1,5 +1,7 @@
 package io.kestra.plugin.ai.provider;
 
+import java.net.Proxy;
+import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -31,6 +33,9 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.experimental.SuperBuilder;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
+import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration;
+import software.amazon.awssdk.http.apache5.Apache5HttpClient;
+import software.amazon.awssdk.http.apache5.ProxyConfiguration;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.services.bedrockruntime.BedrockRuntimeClient;
 import io.kestra.core.models.annotations.PluginProperty;
@@ -42,7 +47,7 @@ import io.kestra.core.models.annotations.PluginProperty;
 @JsonDeserialize
 @Schema(
     title = "Use Amazon Bedrock models",
-    description = "Invokes Bedrock-hosted chat/embedding models with AWS credentials. Supports standard AWS region/auth settings; ensure model IDs match your Bedrock region and account access."
+    description = "Invokes Bedrock-hosted chat/embedding models with AWS credentials. Supports standard AWS region/auth settings; ensure model IDs match your Bedrock region and account access. `seed` and `topK` are not supported."
 )
 @Plugin(
     examples = {
@@ -114,9 +119,17 @@ public class AmazonBedrock extends ModelProvider {
     }
 
     @Override
+    public ChatModel chatModel(RunContext runContext, ChatConfiguration configuration, Duration timeout) throws IllegalVariableEvaluationException {
+        return chatModel(runContext, configuration, timeout, Collections.emptyList());
+    }
+
+    @Override
     public ChatModel chatModel(RunContext runContext, ChatConfiguration configuration, Duration timeout, List<ChatModelListener> additionalListeners) throws IllegalVariableEvaluationException {
         if (configuration.getSeed() != null) {
             throw new IllegalArgumentException("Amazon Bedrock models do not support setting the seed.");
+        }
+        if (configuration.getTopK() != null) {
+            throw new IllegalArgumentException("Amazon Bedrock models do not support setting the topK parameter.");
         }
 
         var allListeners = new ArrayList<ChatModelListener>();
@@ -139,16 +152,13 @@ public class AmazonBedrock extends ModelProvider {
         var credentialsProvider = StaticCredentialsProvider.create(credentials);
 
         return BedrockChatModel.builder()
-            .client(
-                BedrockRuntimeClient.builder()
-                    .credentialsProvider(credentialsProvider)
-                    .build()
-            )
+            .client(runtimeClient(runContext, credentialsProvider, timeout))
+            // The AWS client already retries transient errors within the timeout: retrying here would multiply it.
+            .maxRetries(0)
             .modelId(runContext.render(this.getModelName()).as(String.class).orElseThrow())
             .defaultRequestParameters(
                 BedrockChatRequestParameters.builder()
                     .topP(runContext.render(configuration.getTopP()).as(Double.class).orElse(null))
-                    .topK(runContext.render(configuration.getTopK()).as(Integer.class).orElse(null))
                     .temperature(runContext.render(configuration.getTemperature()).as(Double.class).orElse(null))
                     .responseFormat(configuration.computeResponseFormat(runContext))
                     .enableReasoning(thinkingBudgetTokens)
@@ -172,16 +182,16 @@ public class AmazonBedrock extends ModelProvider {
     public EmbeddingModel embeddingModel(RunContext runContext) throws IllegalVariableEvaluationException {
         var modelType = runContext.render(this.modelType).as(AmazonBedrockEmbeddingModelType.class).orElseThrow();
         var modelName = runContext.render(this.getModelName()).as(String.class).orElseThrow();
-        var bedrockRuntimeClient = BedrockRuntimeClient.builder()
-            .credentialsProvider(
-                StaticCredentialsProvider.create(
-                    AwsBasicCredentials.create(
-                        runContext.render(this.accessKeyId).as(String.class).orElseThrow(),
-                        runContext.render(this.secretAccessKey).as(String.class).orElseThrow()
-                    )
+        var bedrockRuntimeClient = runtimeClient(
+            runContext,
+            StaticCredentialsProvider.create(
+                AwsBasicCredentials.create(
+                    runContext.render(this.accessKeyId).as(String.class).orElseThrow(),
+                    runContext.render(this.secretAccessKey).as(String.class).orElseThrow()
                 )
-            )
-            .build();
+            ),
+            null
+        );
 
         if (modelType == AmazonBedrockEmbeddingModelType.COHERE) {
             return BedrockCohereEmbeddingModel.builder()
@@ -196,6 +206,30 @@ public class AmazonBedrock extends ModelProvider {
         } else {
             throw new UnsupportedOperationException("Amazon Bedrock is currently not supported for embedding models.");
         }
+    }
+
+    // The client is injected, so langchain4j's timeout never applies: set it as the AWS apiCallTimeout.
+    private BedrockRuntimeClient runtimeClient(RunContext runContext, StaticCredentialsProvider credentialsProvider, Duration timeout) throws IllegalVariableEvaluationException {
+        var builder = BedrockRuntimeClient.builder().credentialsProvider(credentialsProvider);
+        if (timeout != null) {
+            builder.overrideConfiguration(ClientOverrideConfiguration.builder().apiCallTimeout(timeout).build());
+        }
+
+        var rProxy = renderProxy(runContext);
+        if (rProxy != null) {
+            if (rProxy.type() == Proxy.Type.SOCKS) {
+                throw new IllegalArgumentException("`proxy.type: SOCKS` is not supported by provider AmazonBedrock: the AWS HTTP client only supports HTTP proxies. Use an HTTP proxy, or remove `proxy`.");
+            }
+
+            var proxyConfiguration = ProxyConfiguration.builder()
+                .endpoint(URI.create("http://" + rProxy.host() + ":" + rProxy.port()));
+            if (rProxy.hasCredentials()) {
+                proxyConfiguration.username(rProxy.username()).password(rProxy.password());
+            }
+            builder.httpClientBuilder(Apache5HttpClient.builder().proxyConfiguration(proxyConfiguration.build()));
+        }
+
+        return builder.build();
     }
 
     enum AmazonBedrockEmbeddingModelType {

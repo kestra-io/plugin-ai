@@ -38,7 +38,7 @@ import io.kestra.core.models.annotations.PluginProperty;
 @JsonDeserialize
 @Schema(
     title = "Use GitHub Models via Azure AI Inference",
-    description = "Calls GitHub Models through the Azure AI Inference API with a GitHub token. Supports chat and embeddings; response format options map to Azure AI Inference capabilities."
+    description = "Calls GitHub Models through the Azure AI Inference API with a GitHub token. Supports chat and embeddings; response format options map to Azure AI Inference capabilities. `topK` is not supported."
 )
 @Plugin(
     examples = {
@@ -92,6 +92,10 @@ public class GitHubModels extends ModelProvider {
     public ChatModel chatModel(RunContext runContext, ChatConfiguration configuration, Duration timeout, List<ChatModelListener> additionalListeners)
         throws IllegalVariableEvaluationException {
 
+        if (configuration.getTopK() != null) {
+            throw new IllegalArgumentException("GitHub Models does not support the topK parameter: remove configuration.topK.");
+        }
+
         var allListeners = new ArrayList<ChatModelListener>();
         allListeners.add(new TimingChatModelListener());
         allListeners.addAll(additionalListeners);
@@ -115,6 +119,11 @@ public class GitHubModels extends ModelProvider {
             .listeners(allListeners)
             .timeout(timeout);
 
+        var httpClientBuilder = buildHttpClientBuilder(runContext);
+        if (httpClientBuilder != null) {
+            builder.httpClientBuilder(httpClientBuilder);
+        }
+
         return builder.build();
     }
 
@@ -136,6 +145,11 @@ public class GitHubModels extends ModelProvider {
             .modelName(runContext.render(this.getModelName()).as(String.class).orElseThrow())
             .logRequests(logRequests)
             .logResponses(logResponses);
+
+        var httpClientBuilder = buildHttpClientBuilder(runContext);
+        if (httpClientBuilder != null) {
+            builder.httpClientBuilder(httpClientBuilder);
+        }
 
         return builder.build();
     }
