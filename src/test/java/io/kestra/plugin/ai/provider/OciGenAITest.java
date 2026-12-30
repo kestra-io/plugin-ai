@@ -98,6 +98,40 @@ class OciGenAITest {
             .hasMessageContaining("remove configuration.responseFormat");
     }
 
+    @Test
+    void chatModel_givenLogRequests_shouldReject() {
+        var configuration = ChatConfiguration.builder()
+            .logRequests(Property.ofValue(true))
+            .build();
+
+        for (var modelName : List.of("cohere.command-r-plus", "meta.llama-3.3-70b-instruct")) {
+            assertThatThrownBy(() -> chatModel(modelName, configuration))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("logRequests");
+        }
+    }
+
+    @Test
+    void chatModel_givenLogResponses_shouldReject() {
+        var configuration = ChatConfiguration.builder()
+            .logResponses(Property.ofValue(true))
+            .build();
+
+        for (var modelName : List.of("cohere.command-r-plus", "meta.llama-3.3-70b-instruct")) {
+            assertThatThrownBy(() -> chatModel(modelName, configuration))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("logResponses");
+        }
+    }
+
+    @Test
+    void chatModel_givenLoggingNotSet_shouldAddTimingListener() throws Exception {
+        for (var modelName : List.of("cohere.command-r-plus", "meta.llama-3.3-70b-instruct")) {
+            assertThat(chatModel(modelName).listeners())
+                .hasAtLeastOneElementOfType(TimingChatModelListener.class);
+        }
+    }
+
     private ChatModel chatModel(String modelName) throws Exception {
         return chatModel(modelName, ChatConfiguration.empty());
     }
@@ -111,26 +145,5 @@ class OciGenAITest {
             .build();
 
         return provider.chatModel(runContextFactory.of(Map.of()), configuration);
-    }
-
-    @Test
-    void chatModel_givenLoggingEnabled_shouldAddLoggingListener() throws Exception {
-        var configuration = ChatConfiguration.builder()
-                .logRequests(Property.ofValue(true))
-                .logResponses(Property.ofValue(true))
-                .build();
-
-        for (var modelName : List.of("cohere.command-r-plus", "meta.llama-3.3-70b-instruct")) {
-            assertThat(chatModel(modelName, configuration).listeners())
-                    .hasAtLeastOneElementOfType(LoggingChatModelListener.class);
-        }
-    }
-
-    @Test
-    void chatModel_givenLoggingNotSet_shouldNotAddLoggingListener() throws Exception {
-        for (var modelName : List.of("cohere.command-r-plus", "meta.llama-3.3-70b-instruct")) {
-            assertThat(chatModel(modelName).listeners())
-                    .noneMatch(LoggingChatModelListener.class::isInstance);
-        }
     }
 }

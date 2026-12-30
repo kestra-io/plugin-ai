@@ -23,7 +23,6 @@ import com.oracle.bmc.http.client.StandardClientProperties;
 import io.kestra.core.exceptions.IllegalVariableEvaluationException;
 import io.kestra.core.models.annotations.Example;
 import io.kestra.core.models.annotations.Plugin;
-import io.kestra.core.models.annotations.PluginProperty;
 import io.kestra.core.models.property.Property;
 import io.kestra.core.runners.RunContext;
 import io.kestra.plugin.ai.domain.ChatConfiguration;
@@ -43,6 +42,7 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.experimental.SuperBuilder;
+import io.kestra.core.models.annotations.PluginProperty;
 
 @Getter
 @SuperBuilder
@@ -89,7 +89,6 @@ import lombok.experimental.SuperBuilder;
 public class OciGenAI extends ModelProvider {
 
     private static final String DEFAULT = "DEFAULT";
-
     @Schema(
         title = "Compartment OCID",
         description = "OCID of the OCI compartment holding the generative AI model. No default: this property is required.",
@@ -122,14 +121,31 @@ public class OciGenAI extends ModelProvider {
     }
 
     @Override
-    public ChatModel chatModel(RunContext runContext, ChatConfiguration configuration, Duration timeout, List<ChatModelListener> additionalListeners) throws IllegalVariableEvaluationException {
-        var listeners = chatModelListeners(runContext, configuration, additionalListeners);
-        var rModelName = runContext.render(this.getModelName()).as(String.class).orElseThrow();
+    public ChatModel chatModel(RunContext runContext, ChatConfiguration configuration, Duration timeout) throws IllegalVariableEvaluationException {
+        return chatModel(runContext, configuration, timeout, Collections.emptyList());
+    }
 
+    @Override
+    public ChatModel chatModel(RunContext runContext, ChatConfiguration configuration, Duration timeout, List<ChatModelListener> additionalListeners) throws IllegalVariableEvaluationException {
+        if (configuration.getLogRequests() != null) {
+            throw new IllegalArgumentException(
+                "OciGenAI models do not support setting the logRequests parameter."
+            );
+        }
+        if (configuration.getLogResponses() != null) {
+            throw new IllegalArgumentException(
+                "OciGenAI models do not support setting the logResponses parameter."
+            );
+        }
+
+        var listeners = new ArrayList<ChatModelListener>();
+        listeners.add(new TimingChatModelListener());
+        listeners.addAll(additionalListeners);
+
+        var rModelName = runContext.render(this.getModelName()).as(String.class).orElseThrow();
         if (Strings.CI.contains(rModelName, "cohere")) {
             return buildCohereChatModel(runContext, configuration, rModelName, listeners, timeout);
         }
-
         return buildGenAiChatModel(runContext, configuration, rModelName, listeners, timeout);
     }
 
@@ -143,25 +159,8 @@ public class OciGenAI extends ModelProvider {
         throw new UnsupportedOperationException("OciGenAI is currently not supported for embeddings.");
     }
 
-    // The OCI GenAI builders have no logRequests/logResponses options, so logging is done through a listener.
-    private List<ChatModelListener> chatModelListeners(RunContext runContext, ChatConfiguration configuration, List<ChatModelListener> additionalListeners) throws IllegalVariableEvaluationException {
-        var listeners = new ArrayList<ChatModelListener>();
-        listeners.add(new TimingChatModelListener());
-
-        var rLogRequests = runContext.render(configuration.getLogRequests()).as(Boolean.class).orElse(false);
-        var rLogResponses = runContext.render(configuration.getLogResponses()).as(Boolean.class).orElse(false);
-
-        if (rLogRequests || rLogResponses) {
-            listeners.add(new LoggingChatModelListener(runContext.logger(), rLogRequests, rLogResponses));
-        }
-
-        listeners.addAll(additionalListeners);
-        return listeners;
-    }
-
     private AuthenticationDetailsProvider createAuthProvider(final RunContext runContext) throws IllegalVariableEvaluationException {
         var configProfile = runContext.render(this.getAuthProvider()).as(String.class).orElse(DEFAULT);
-
         try {
             return new ConfigFileAuthenticationDetailsProvider(configProfile);
         } catch (final IOException e) {
@@ -175,12 +174,11 @@ public class OciGenAI extends ModelProvider {
 
         if (timeout != null) {
             builder.configuration(ClientConfiguration.builder()
-                .readTimeoutMillis(Math.toIntExact(timeout.toMillis()))
+                .readTimeoutMillis((int) Math.min(timeout.toMillis(), Integer.MAX_VALUE))
                 .build());
         }
 
         var rProxy = renderProxy(runContext);
-
         if (rProxy != null) {
             if (rProxy.type() == Proxy.Type.SOCKS) {
                 throw new IllegalArgumentException("`proxy.type: SOCKS` is not supported by provider OciGenAI: the OCI HTTP client only supports HTTP proxies. Use an HTTP proxy, or remove `proxy`.");
@@ -188,16 +186,12 @@ public class OciGenAI extends ModelProvider {
 
             var proxyConfiguration = ProxyConfiguration.builder()
                 .proxy(new Proxy(Proxy.Type.HTTP, new InetSocketAddress(rProxy.host(), rProxy.port())));
-
             if (rProxy.hasCredentials()) {
                 proxyConfiguration.username(rProxy.username()).password(rProxy.password().toCharArray());
             }
-
             var configuration = proxyConfiguration.build();
 
-            ClientConfigurator configurator = clientBuilder ->
-                clientBuilder.property(StandardClientProperties.PROXY, configuration);
-
+            ClientConfigurator configurator = clientBuilder -> clientBuilder.property(StandardClientProperties.PROXY, configuration);
             builder.clientConfigurator(configurator);
         }
 
@@ -206,7 +200,6 @@ public class OciGenAI extends ModelProvider {
 
     private ChatModel buildGenAiChatModel(RunContext runContext, ChatConfiguration configuration, String modelName, List<ChatModelListener> listeners, Duration timeout) throws IllegalVariableEvaluationException {
         var rResponseFormat = configuration.computeResponseFormatOrNull(runContext);
-
         if (rResponseFormat != null && rResponseFormat.type() == ResponseFormatType.JSON) {
             throw new IllegalArgumentException(
                 "Generic OCI GenAI models do not support JSON response format. Use a Cohere model or remove configuration.responseFormat."
