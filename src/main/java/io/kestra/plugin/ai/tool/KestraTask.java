@@ -26,6 +26,7 @@ import io.kestra.core.utils.ListUtils;
 import io.kestra.core.utils.MapUtils;
 import io.kestra.plugin.ai.domain.ToolProvider;
 import io.kestra.plugin.ai.tool.internal.JsonObjectSchemaTranslator;
+import io.kestra.plugin.scripts.exec.scripts.models.ScriptOutput;
 
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
 import dev.langchain4j.agent.tool.ToolSpecification;
@@ -172,6 +173,8 @@ public class KestraTask extends ToolProvider {
     }
 
     static class KestraTaskToolExecutor implements ToolExecutor {
+        private static final int MAX_PRINTED_LENGTH = 16_384;
+
         private final RunnableTask<?> task;
         private final RunContext runContext;
         private final Set<String> parameterNames;
@@ -208,6 +211,10 @@ public class KestraTask extends ToolProvider {
                 Output output = runnable.run(runContext);
                 if (output != null) {
                     Map<String, Object> outputMap = output.toMap();
+                    if (output instanceof ScriptOutput scriptOutput && StringUtils.isNotBlank(scriptOutput.getLogTail())) {
+                        // not part of toMap(), it is kept out of the execution outputs
+                        outputMap.put("lastPrintedLines", StringUtils.right(scriptOutput.getLogTail(), MAX_PRINTED_LENGTH));
+                    }
                     if (!MapUtils.isEmpty(outputMap)) {
                         return JacksonMapper.ofJson().writeValueAsString(outputMap);
                     }
