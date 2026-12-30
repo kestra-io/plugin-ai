@@ -55,7 +55,7 @@ public class ChatConfiguration {
 
     @Schema(
         title = "Log LLM requests",
-        description = "If `true`, the prompts and configuration sent to the LLM are logged at INFO level. Defaults to `false`.",
+        description = "If `true`, the prompts and configuration sent to the LLM are logged at INFO level. Defaults to `false`. Not supported by DashScope and OciGenAI: the task fails when it is set.",
         example = "true"
     )
     @PluginProperty(group = "advanced")
@@ -63,7 +63,7 @@ public class ChatConfiguration {
 
     @Schema(
         title = "Log LLM responses",
-        description = "If `true`, the raw responses returned by the LLM are logged at INFO level. Defaults to `false`.",
+        description = "If `true`, the raw responses returned by the LLM are logged at INFO level. Defaults to `false`. Not supported by DashScope and OciGenAI: the task fails when it is set.",
         example = "true"
     )
     @PluginProperty(group = "advanced")

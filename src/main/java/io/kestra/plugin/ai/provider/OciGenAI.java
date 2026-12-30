@@ -3,10 +3,15 @@ package io.kestra.plugin.ai.provider;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 import org.apache.commons.lang3.Strings;
 
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import com.oracle.bmc.ClientConfiguration;
 import com.oracle.bmc.Region;
 import com.oracle.bmc.auth.AuthenticationDetailsProvider;
 import com.oracle.bmc.auth.ConfigFileAuthenticationDetailsProvider;
@@ -26,6 +31,7 @@ import io.kestra.plugin.ai.domain.ModelProvider;
 import dev.langchain4j.community.model.oracle.oci.genai.OciGenAiChatModel;
 import dev.langchain4j.community.model.oracle.oci.genai.OciGenAiCohereChatModel;
 import dev.langchain4j.model.chat.ChatModel;
+import dev.langchain4j.model.chat.listener.ChatModelListener;
 import dev.langchain4j.model.chat.request.ChatRequestParameters;
 import dev.langchain4j.model.chat.request.ResponseFormatType;
 import dev.langchain4j.model.embedding.EmbeddingModel;
@@ -111,11 +117,36 @@ public class OciGenAI extends ModelProvider {
 
     @Override
     public ChatModel chatModel(RunContext runContext, ChatConfiguration configuration) throws IllegalVariableEvaluationException {
+        return chatModel(runContext, configuration, Duration.ofSeconds(120), Collections.emptyList());
+    }
+
+    @Override
+    public ChatModel chatModel(RunContext runContext, ChatConfiguration configuration, Duration timeout) throws IllegalVariableEvaluationException {
+        return chatModel(runContext, configuration, timeout, Collections.emptyList());
+    }
+
+    @Override
+    public ChatModel chatModel(RunContext runContext, ChatConfiguration configuration, Duration timeout, List<ChatModelListener> additionalListeners) throws IllegalVariableEvaluationException {
+        if (configuration.getLogRequests() != null) {
+            throw new IllegalArgumentException(
+                "OciGenAI does not support configuration.logRequests: the OCI GenAI client has no request logging. Remove configuration.logRequests."
+            );
+        }
+        if (configuration.getLogResponses() != null) {
+            throw new IllegalArgumentException(
+                "OciGenAI does not support configuration.logResponses: the OCI GenAI client has no response logging. Remove configuration.logResponses."
+            );
+        }
+
+        var listeners = new ArrayList<ChatModelListener>();
+        listeners.add(new TimingChatModelListener());
+        listeners.addAll(additionalListeners);
+
         var rModelName = runContext.render(this.getModelName()).as(String.class).orElseThrow();
         if (Strings.CI.contains(rModelName, "cohere")) {
-            return buildCohereChatModel(runContext, configuration, rModelName);
+            return buildCohereChatModel(runContext, configuration, rModelName, listeners, timeout);
         }
-        return buildGenAiChatModel(runContext, configuration, rModelName);
+        return buildGenAiChatModel(runContext, configuration, rModelName, listeners, timeout);
     }
 
     @Override
@@ -137,30 +168,34 @@ public class OciGenAI extends ModelProvider {
         }
     }
 
-    private GenerativeAiInferenceClient proxiedClient(RunContext runContext) throws IllegalVariableEvaluationException {
-        var rProxy = renderProxy(runContext);
-        if (rProxy == null) {
-            return null;
-        }
-        if (rProxy.type() == Proxy.Type.SOCKS) {
-            throw new IllegalArgumentException("`proxy.type: SOCKS` is not supported by provider OciGenAI: the OCI HTTP client only supports HTTP proxies. Use an HTTP proxy, or remove `proxy`.");
-        }
-
-        var proxyConfiguration = ProxyConfiguration.builder()
-            .proxy(new Proxy(Proxy.Type.HTTP, new InetSocketAddress(rProxy.host(), rProxy.port())));
-        if (rProxy.hasCredentials()) {
-            proxyConfiguration.username(rProxy.username()).password(rProxy.password().toCharArray());
-        }
-        var configuration = proxyConfiguration.build();
-
-        ClientConfigurator configurator = builder -> builder.property(StandardClientProperties.PROXY, configuration);
-        return GenerativeAiInferenceClient.builder()
+    private GenerativeAiInferenceClient genAiClient(RunContext runContext, Duration timeout) throws IllegalVariableEvaluationException {
+        var builder = GenerativeAiInferenceClient.builder()
             .region(Region.fromRegionCodeOrId(runContext.render(this.getRegion()).as(String.class).orElseThrow()))
-            .clientConfigurator(configurator)
-            .build(createAuthProvider(runContext));
+            .configuration(ClientConfiguration.builder()
+                .readTimeoutMillis((int) Math.min(timeout.toMillis(), Integer.MAX_VALUE))
+                .build());
+
+        var rProxy = renderProxy(runContext);
+        if (rProxy != null) {
+            if (rProxy.type() == Proxy.Type.SOCKS) {
+                throw new IllegalArgumentException("`proxy.type: SOCKS` is not supported by provider OciGenAI: the OCI HTTP client only supports HTTP proxies. Use an HTTP proxy, or remove `proxy`.");
+            }
+
+            var proxyConfiguration = ProxyConfiguration.builder()
+                .proxy(new Proxy(Proxy.Type.HTTP, new InetSocketAddress(rProxy.host(), rProxy.port())));
+            if (rProxy.hasCredentials()) {
+                proxyConfiguration.username(rProxy.username()).password(rProxy.password().toCharArray());
+            }
+            var configuration = proxyConfiguration.build();
+
+            ClientConfigurator configurator = clientBuilder -> clientBuilder.property(StandardClientProperties.PROXY, configuration);
+            builder.clientConfigurator(configurator);
+        }
+
+        return builder.build(createAuthProvider(runContext));
     }
 
-    private ChatModel buildGenAiChatModel(RunContext runContext, ChatConfiguration configuration, String modelName) throws IllegalVariableEvaluationException {
+    private ChatModel buildGenAiChatModel(RunContext runContext, ChatConfiguration configuration, String modelName, List<ChatModelListener> listeners, Duration timeout) throws IllegalVariableEvaluationException {
         var rResponseFormat = configuration.computeResponseFormatOrNull(runContext);
         if (rResponseFormat != null && rResponseFormat.type() == ResponseFormatType.JSON) {
             throw new IllegalArgumentException(
@@ -168,11 +203,11 @@ public class OciGenAI extends ModelProvider {
             );
         }
 
-        var builder = OciGenAiChatModel.builder()
+        return OciGenAiChatModel.builder()
             .modelName(modelName)
             .compartmentId(runContext.render(this.getCompartmentId()).as(String.class).orElseThrow())
-            .region(Region.fromRegionCodeOrId(runContext.render(this.getRegion()).as(String.class).orElseThrow()))
-            .authProvider(createAuthProvider(runContext))
+            .genAiClient(genAiClient(runContext, timeout))
+            .listeners(listeners)
             .temperature(runContext.render(configuration.getTemperature()).as(Double.class).orElse(null))
             .topP(runContext.render(configuration.getTopP()).as(Double.class).orElse(null))
             .topK(runContext.render(configuration.getTopK()).as(Integer.class).orElse(null))
@@ -180,22 +215,16 @@ public class OciGenAI extends ModelProvider {
             .maxTokens(runContext.render(configuration.getMaxToken()).as(Integer.class).orElse(null))
             .defaultRequestParameters(ChatRequestParameters.builder()
                 .responseFormat(rResponseFormat)
-                .build());
-
-        var proxiedClient = proxiedClient(runContext);
-        if (proxiedClient != null) {
-            builder.genAiClient(proxiedClient);
-        }
-
-        return builder.build();
+                .build())
+            .build();
     }
 
-    private ChatModel buildCohereChatModel(RunContext runContext, ChatConfiguration configuration, String modelName) throws IllegalVariableEvaluationException {
-        var builder = OciGenAiCohereChatModel.builder()
+    private ChatModel buildCohereChatModel(RunContext runContext, ChatConfiguration configuration, String modelName, List<ChatModelListener> listeners, Duration timeout) throws IllegalVariableEvaluationException {
+        return OciGenAiCohereChatModel.builder()
             .modelName(modelName)
             .compartmentId(runContext.render(this.getCompartmentId()).as(String.class).orElseThrow())
-            .region(Region.fromRegionCodeOrId(runContext.render(this.getRegion()).as(String.class).orElseThrow()))
-            .authProvider(createAuthProvider(runContext))
+            .genAiClient(genAiClient(runContext, timeout))
+            .listeners(listeners)
             .temperature(runContext.render(configuration.getTemperature()).as(Double.class).orElse(null))
             .topP(runContext.render(configuration.getTopP()).as(Double.class).orElse(null))
             .topK(runContext.render(configuration.getTopK()).as(Integer.class).orElse(null))
@@ -203,13 +232,7 @@ public class OciGenAI extends ModelProvider {
             .maxTokens(runContext.render(configuration.getMaxToken()).as(Integer.class).orElse(null))
             .defaultRequestParameters(ChatRequestParameters.builder()
                 .responseFormat(configuration.computeResponseFormatOrNull(runContext))
-                .build());
-
-        var proxiedClient = proxiedClient(runContext);
-        if (proxiedClient != null) {
-            builder.genAiClient(proxiedClient);
-        }
-
-        return builder.build();
+                .build())
+            .build();
     }
 }
