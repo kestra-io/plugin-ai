@@ -212,6 +212,11 @@ dependencies {
     // used in KestraTaskTest to exercise a real RunnableTask (log fetching) as an AI tool
     testImplementation group: "io.kestra.plugin", name: "plugin-kestra", version: "2.3.1"
 
+    // used in ScriptTest, the languages offered by the Script tool depend on the installed plugins
+    testImplementation "io.kestra.plugin:plugin-script-python:2.0.0"
+    testImplementation "io.kestra.plugin:plugin-script-node:2.0.0"
+    testImplementation "io.kestra.plugin:plugin-script-shell:2.0.0"
+
     testImplementation 'org.testcontainers:testcontainers-ollama:2.0.5'
     testImplementation 'org.testcontainers:testcontainers-elasticsearch:2.0.5'
 
