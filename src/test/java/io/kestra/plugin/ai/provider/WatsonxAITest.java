@@ -18,6 +18,7 @@ import dev.langchain4j.model.watsonx.WatsonxChatRequestParameters;
 import jakarta.inject.Inject;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @KestraTest
 class WatsonxAITest {
@@ -52,6 +53,17 @@ class WatsonxAITest {
             .build();
 
         assertThat(chatModel(configuration).defaultRequestParameters().responseFormat()).isEqualTo(ResponseFormat.JSON);
+    }
+
+    @Test
+    void chatModel_shouldRejectTopK() {
+        var configuration = ChatConfiguration.builder()
+            .topK(Property.ofValue(40))
+            .build();
+
+        assertThatThrownBy(() -> chatModel(configuration))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("WatsonxAI does not support the topK parameter");
     }
 
     @Test

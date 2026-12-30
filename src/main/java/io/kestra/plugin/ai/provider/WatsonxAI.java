@@ -37,7 +37,7 @@ import io.kestra.core.models.annotations.PluginProperty;
 @JsonDeserialize
 @Schema(
     title = "Use IBM watsonx.ai models",
-    description = "Calls IBM watsonx.ai chat/embedding endpoints with API key and project ID. Ensure the selected model ID is available in the configured project."
+    description = "Calls IBM watsonx.ai chat/embedding endpoints with API key and project ID. Ensure the selected model ID is available in the configured project. `topK` is not supported."
 )
 @Plugin(
     examples = {
@@ -97,6 +97,10 @@ public class WatsonxAI extends ModelProvider {
     // The base class routes the four-argument overload here, so this is the one that has to apply the task timeout.
     @Override
     public ChatModel chatModel(RunContext runContext, ChatConfiguration configuration, Duration timeout) throws IllegalVariableEvaluationException {
+        if (configuration.getTopK() != null) {
+            throw new IllegalArgumentException("WatsonxAI does not support the topK parameter: remove configuration.topK.");
+        }
+
         var builder = WatsonxChatModel.builder()
             .timeout(timeout)
             .baseUrl(runContext.render(this.baseUrl).as(String.class).orElse(null))
