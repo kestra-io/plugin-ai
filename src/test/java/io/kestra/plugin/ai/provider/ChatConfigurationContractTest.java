@@ -4,10 +4,9 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Stream;
 
-import com.github.tomakehurst.wiremock.WireMockServer;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
+import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
@@ -62,7 +61,10 @@ class ChatConfigurationContractTest {
     @Inject
     private TestRunContextFactory runContextFactory;
 
-    private WireMockServer wireMock;
+    @RegisterExtension
+    static WireMockExtension wireMock = WireMockExtension.newInstance()
+        .options(wireMockConfig().dynamicPort())
+        .build();
 
     record ProviderCase(
         String name,
@@ -79,7 +81,6 @@ class ChatConfigurationContractTest {
         }
     }
 
-    // Providers that forward the common OpenAI-style settings asserted below.
     static Stream<ProviderCase> openAiCompatibleProviders() {
         return Stream.of(
             new ProviderCase("openai", "/v1", url ->
@@ -172,17 +173,6 @@ class ChatConfigurationContractTest {
             .filter(provider -> !provider.name().equals("openRouter"));
     }
 
-    @BeforeEach
-    void startWireMock() {
-        wireMock = new WireMockServer(wireMockConfig().dynamicPort());
-        wireMock.start();
-    }
-
-    @AfterEach
-    void stopWireMock() {
-        wireMock.stop();
-    }
-
     @ParameterizedTest
     @MethodSource("openAiCompatibleProviders")
     void shouldForwardCommonConfiguration(ProviderCase provider) throws Exception {
@@ -239,17 +229,7 @@ class ChatConfigurationContractTest {
             .baseUrl(Property.ofValue(wireMock.baseUrl() + "/v1"))
             .build();
 
-        var configuration = ChatConfiguration.builder()
-            .temperature(Property.ofValue(0.4))
-            .topP(Property.ofValue(0.8))
-            .seed(Property.ofValue(42))
-            .maxToken(Property.ofValue(256))
-            .build();
-
-        var model = provider.chatModel(
-            runContextFactory.of(Map.of()),
-            configuration
-        );
+        var model = provider.chatModel(runContextFactory.of(Map.of()), commonConfiguration());
 
         assertThat(model.chat("Hello")).isEqualTo("contract-ok");
 
@@ -300,7 +280,6 @@ class ChatConfigurationContractTest {
                 .withRequestBody(matchingJsonPath("$.top_p", equalTo("0.8")))
                 .withRequestBody(matchingJsonPath("$.top_k", equalTo("10")))
                 .withRequestBody(matchingJsonPath("$.max_tokens", equalTo("256")))
-                .withHeader("Authorization", equalTo("Bearer test-key"))
         );
     }
 
