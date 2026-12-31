@@ -297,6 +297,7 @@ class KestraTaskTest extends ContainerTest {
                                 .kestraUrl(Property.ofValue(wireMockBaseUrl))
                                 .tenantId(Property.ofValue("main"))
                                 .auth(AbstractKestraTask.Auth.builder().apiToken(Property.ofValue("test-token")).build())
+                                .tasksId(Property.ofValue(List.of("...")))
                                 .build()
                         )
                     ).build()
@@ -323,7 +324,10 @@ class KestraTaskTest extends ContainerTest {
         assertThat(output.getIntermediateResponses().getFirst().getToolExecutionRequests()).isNotEmpty();
         assertThat(output.getIntermediateResponses().getFirst().getToolExecutionRequests().getFirst().getName()).isEqualTo("kestra_task_fetch");
         assertThat(output.getIntermediateResponses().getFirst().getRequestDuration()).isNotNull();
-        kestraApiMock.verify(getRequestedFor(urlPathMatching("/api/v1/.*/logs/.*")));
+        for (var taskId : List.of("task1", "task2", "task3")) {
+            kestraApiMock.verify(getRequestedFor(urlPathMatching("/api/v1/.*/logs/.*")).withQueryParam("taskId", equalTo(taskId)));
+        }
+        kestraApiMock.verify(0, getRequestedFor(urlPathMatching("/api/v1/.*/logs/.*")).withQueryParam("taskId", equalTo("...")));
     }
 
     @Test
