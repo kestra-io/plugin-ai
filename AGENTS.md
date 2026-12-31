@@ -90,6 +90,7 @@ Infrastructure dependencies (Docker Compose services):
 - `io.kestra.plugin.ai.tool.GoogleCustomWebSearch`
 - `io.kestra.plugin.ai.tool.KestraFlow`
 - `io.kestra.plugin.ai.tool.KestraTask`
+- `io.kestra.plugin.ai.tool.Script`
 - `io.kestra.plugin.ai.tool.SearchApiWebSearch`
 - `io.kestra.plugin.ai.tool.SseMcpClient`
 - `io.kestra.plugin.ai.tool.StdioMcpClient`

@@ -107,6 +107,7 @@ Configure `tools` on chat and agent tasks with one of these subtypes:
 
 - **TavilyWebSearch** — set `apiKey` (required)
 - **CodeExecution** — set `apiKey` (required, RapidAPI key for Judge0)
+- **Script**: lets the agent write and run scripts. An agent can only have one. Each language (Python, Node.js, Shell, R, Go, Ruby, PowerShell) needs its script plugin. Optionally set `languages`, `containerImage` (single language only), `taskRunner` (default Docker, which needs a Docker daemon on the worker), and `timeout` (default PT10M per script). With the Kubernetes task runner, set `syncWorkingDirectory: true` to get created files back
 - **FirecrawlWebSearch** — set `apiKey` (required); optionally set `scrapeContent: true` to return each result page as Markdown
 - **GoogleCustomWebSearch** — set `apiKey` and `csi` (Custom Search Engine ID, both required)
 - **SearchApiWebSearch** — set `apiKey` (required); optionally set `engine` (default `GOOGLE`; also `GOOGLE_NEWS`, `BING`, `BING_NEWS`, `BAIDU`) and `parameters` (engine-specific query parameters such as `hl` and `gl`). The retriever version also accepts `maxResults` (default 3, between 1 and 10)
