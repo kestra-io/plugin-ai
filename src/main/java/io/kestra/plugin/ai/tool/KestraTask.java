@@ -84,10 +84,9 @@ public class KestraTask extends ToolProvider {
     private static final String LLM_PLACEHOLDER = "...";
     private static final String LLM_LIST_PLACEHOLDER = "[\"...\"]";
 
-    // Task properties are rendered, so an expression sent by the model could read secrets. List properties are parsed as JSON before that, so escaped characters count too.
+    // a rendered expression could read secrets, and lists are parsed as JSON before rendering, so escaped characters count too
     private static final Pattern PEBBLE_EXPRESSION = Pattern.compile("(\\{|\\\\+u007b)([{%#]|\\\\+u00(7b|25|23))", Pattern.CASE_INSENSITIVE);
 
-    // Used when the task has no description
     private static final String DEFAULT_TOOL_DESCRIPTION = "This tool allows you to call a Kestra task. A Kestra task will respond with its output, which is a map of key/value pairs.";
 
     @Schema(
@@ -112,7 +111,7 @@ public class KestraTask extends ToolProvider {
             }
 
             var schemaAnnotation = Optional.ofNullable(task.getClass().getAnnotation(Schema.class));
-            if (schemaAnnotation.isEmpty()) {
+            if (schemaAnnotation.isEmpty() && StringUtils.isBlank(task.getDescription())) {
                 runContext.logger()
                     .warn("The task {} has no description, so the LLM may not understand what is its purpose; you may need to explicitly describe it in the prompt.", task.getId());
             }
@@ -190,6 +189,8 @@ public class KestraTask extends ToolProvider {
             runContext.logger().debug("Tool execution request: {}", toolExecutionRequest);
             try {
                 Map<String, Object> taskProperties = JacksonMapper.toMap(task);
+                // a placeholder the model does not fill must not reach the task as a value
+                taskProperties.values().removeIf(KestraTask::isPlaceholder);
                 Map<String, Object> arguments = MapUtils.emptyOnNull(JacksonMapper.toMap(toolExecutionRequest.arguments()));
                 for (var argument : arguments.entrySet()) {
                     var name = argument.getKey();
@@ -201,9 +202,8 @@ public class KestraTask extends ToolProvider {
                         if (PEBBLE_EXPRESSION.matcher(JacksonMapper.ofJson().writeValueAsString(value)).find()) {
                             runContext.logger().warn("The tool '{}' was not run: the argument '{}' sent by the model contains a Pebble expression.", toolExecutionRequest.name(), name);
                             // returned instead of thrown, a tool exception fails the agent
-                            return "The task was not run because the argument '" + name + "' contains a Pebble expression. Call the tool again without '{{', '{%' or '{#'.";
+                            return "The task was not run because the argument '%s' contains a Pebble expression. Call the tool again without '{{', '{%%' or '{#'.".formatted(name);
                         }
-                        // replace instead of merging, merging lists would keep the placeholder
                         taskProperties.put(name, value);
                     }
                 }
