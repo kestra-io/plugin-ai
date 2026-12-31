@@ -361,13 +361,17 @@ public class Elasticsearch extends EmbeddingStoreProvider {
                 .toArray(HttpHost[]::new);
         }
 
-        private Header[] defaultHeaders(RunContext runContext) throws IllegalVariableEvaluationException {
+        Header[] defaultHeaders(RunContext runContext) throws IllegalVariableEvaluationException {
             return runContext.render(this.headers).asList(String.class)
                 .stream()
                 .map(header ->
                 {
-                    String[] nameAndValue = header.split(":");
-                    return new BasicHeader(nameAndValue[0], nameAndValue[1]);
+                    // Split on the first colon only: header values such as URLs or host:port contain colons too.
+                    String[] nameAndValue = header.split(":", 2);
+                    if (nameAndValue.length != 2 || nameAndValue[0].isBlank()) {
+                        throw new IllegalArgumentException("Invalid Elasticsearch header '" + nameAndValue[0].strip() + "': expected the `key: value` format.");
+                    }
+                    return new BasicHeader(nameAndValue[0].strip(), nameAndValue[1].strip());
                 })
                 .toArray(Header[]::new);
         }
