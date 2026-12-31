@@ -94,7 +94,7 @@ class ScriptTest {
 
         var result = run(onWorker().build(), runContext(), code);
 
-        assertThat(result).containsEntry("printed", "{{ 1 + 1 }} {% raw %} {% endraw %} {{ flow.id }}");
+        assertThat(result).containsEntry("lastPrintedLines", "{{ 1 + 1 }} {% raw %} {% endraw %} {{ flow.id }}");
     }
 
     @Test
@@ -105,7 +105,7 @@ class ScriptTest {
         run(tool, runContext, "echo 42 > report.csv");
         var result = run(tool, runContext, "cat report.csv");
 
-        assertThat(result).containsEntry("printed", "42");
+        assertThat(result).containsEntry("lastPrintedLines", "42");
         try (var files = Files.list(runContext.workingDir().path())) {
             assertThat(files.filter(Files::isRegularFile).map(file -> file.getFileName().toString())).containsExactly("report.csv");
         }
@@ -116,7 +116,7 @@ class ScriptTest {
         var result = run(onWorker().build(), runContext(), "echo reading\ncat missing.csv\nexit 3");
 
         assertThat(result).containsEntry("exitCode", 3);
-        assertThat(result.get("printed")).asString().contains("reading").contains("missing.csv");
+        assertThat(result.get("lastPrintedLines")).asString().contains("reading").contains("missing.csv");
         assertThat(result.get("error")).asString().contains("exit code 3");
     }
 
@@ -124,7 +124,7 @@ class ScriptTest {
     void shouldKeepTheEndOfALongOutput() throws Exception {
         var result = run(onWorker().build(), runContext(), "printf '%020000d' 0\necho end");
 
-        assertThat(result.get("printed")).asString().hasSize(16_384).endsWith("end");
+        assertThat(result.get("lastPrintedLines")).asString().hasSize(16_384).endsWith("end");
         assertThat(result.get("note")).asString().contains("Only the end of the output is shown");
     }
 
@@ -134,7 +134,7 @@ class ScriptTest {
         var cut = run(onWorker().build(), runContext(), "seq 1 101");
 
         assertThat(complete).doesNotContainKey("note");
-        assertThat(cut.get("printed")).asString().startsWith("2\n").endsWith("101");
+        assertThat(cut.get("lastPrintedLines")).asString().startsWith("2\n").endsWith("101");
         assertThat(cut.get("note")).asString().contains("the script printed 101 lines");
     }
 

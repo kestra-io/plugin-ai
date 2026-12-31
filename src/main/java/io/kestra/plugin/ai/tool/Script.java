@@ -37,6 +37,7 @@ import io.kestra.core.runners.RunContext;
 import io.kestra.core.serializers.JacksonMapper;
 import io.kestra.core.utils.MapUtils;
 import io.kestra.plugin.ai.domain.ToolProvider;
+import io.kestra.plugin.ai.tool.internal.PrintedLines;
 import io.kestra.plugin.scripts.exec.AbstractExecScript;
 import io.kestra.plugin.scripts.exec.scripts.models.ScriptOutput;
 
@@ -147,7 +148,7 @@ import lombok.experimental.SuperBuilder;
 @Schema(
     title = "Let the agent write and run scripts",
     description = """
-        Exposes one tool named `script`. The agent sends a language and the code, which runs with the matching Kestra script plugin, in a Docker container by default. The default task runner needs a Docker daemon on the worker.
+        Exposes one tool named `script`, so an agent can only have one Script tool. The agent sends a language and the code, which runs with the matching Kestra script plugin, in a Docker container by default. The default task runner needs a Docker daemon on the worker.
         Files in the working directory are kept between calls, installed packages are not. With the Kubernetes task runner, set `syncWorkingDirectory: true` to get created files back.
         Pebble expressions in the code are never evaluated. A failing script is reported to the agent, which can fix it and retry."""
 )
@@ -157,7 +158,6 @@ public class Script extends ToolProvider {
         Runs a script and returns its exit code and the last 100 lines it printed, errors included. Available languages: %s.
         Print the values you need, and keep the output short.
         Each call starts fresh: variables, installed packages and files in /tmp are lost. Only files saved with a relative path, such as report.csv, are kept for the next call.""";
-    private static final int MAX_PRINTED_LENGTH = 16_384;
 
     private static final String LANGUAGE = "language";
     private static final String SCRIPT = "script";
@@ -184,7 +184,8 @@ public class Script extends ToolProvider {
 
     @Schema(
         title = "Task runner",
-        description = "Where the scripts run. The agent cannot change it. Defaults to the Docker task runner."
+        description = "Where the scripts run. The agent cannot change it. Defaults to the Docker task runner. The Process task runner runs the code directly on the worker, without isolation.",
+        example = "{type: \"io.kestra.plugin.scripts.runner.docker.Docker\"}"
     )
     @PluginProperty(group = "execution")
     @Valid
@@ -192,7 +193,8 @@ public class Script extends ToolProvider {
 
     @Schema(
         title = "Maximum duration of one script",
-        description = "The script is stopped after this duration, which includes pulling the image, and the agent is told about it. Defaults to 10 minutes."
+        description = "The script is stopped after this duration, which includes pulling the image, and the agent is told about it. Defaults to 10 minutes.",
+        example = "PT5M"
     )
     @PluginProperty(group = "execution")
     @Builder.Default
@@ -239,7 +241,11 @@ public class Script extends ToolProvider {
         isKilled.set(true);
         var task = runningTask.get();
         if (task != null) {
-            task.kill();
+            try {
+                task.kill();
+            } catch (Exception ignored) {
+                // best effort, kill() must not throw
+            }
         }
     }
 
@@ -391,10 +397,10 @@ public class Script extends ToolProvider {
             if (output instanceof ScriptOutput scriptOutput) {
                 result.put("exitCode", scriptOutput.getExitCode());
                 var lastLines = StringUtils.defaultString(scriptOutput.getLogTail());
-                result.put("printed", StringUtils.right(lastLines, MAX_PRINTED_LENGTH));
+                result.put("lastPrintedLines", PrintedLines.of(scriptOutput));
 
                 var lineCount = scriptOutput.getStdOutLineCount() + scriptOutput.getStdErrLineCount();
-                if (lineCount > StringUtils.countMatches(lastLines, '\n') + 1 || lastLines.length() > MAX_PRINTED_LENGTH) {
+                if (lineCount > StringUtils.countMatches(lastLines, '\n') + 1 || lastLines.length() > PrintedLines.MAX_LENGTH) {
                     result.put("note", "Only the end of the output is shown, the script printed %d lines. Save long output to a file and read it in parts.".formatted(lineCount));
                 }
             }
