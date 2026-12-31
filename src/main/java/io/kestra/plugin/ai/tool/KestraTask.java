@@ -26,6 +26,8 @@ import io.kestra.core.utils.ListUtils;
 import io.kestra.core.utils.MapUtils;
 import io.kestra.plugin.ai.domain.ToolProvider;
 import io.kestra.plugin.ai.tool.internal.JsonObjectSchemaTranslator;
+import io.kestra.plugin.ai.tool.internal.PrintedLines;
+import io.kestra.plugin.scripts.exec.scripts.models.ScriptOutput;
 
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
 import dev.langchain4j.agent.tool.ToolSpecification;
@@ -76,7 +78,7 @@ import io.kestra.core.models.annotations.PluginProperty;
 @Schema(
     title = "Expose Kestra runnable tasks as tools",
     description = """
-        Creates one tool per runnable task named `kestra_task_<taskId>`. The task `description` is sent to the agent as the tool description. Properties you set stay fixed; set a property to `...` (or `["..."]` for a list) to let the agent supply it. Unset required properties are also requested from the agent, and any other argument it sends is ignored. The task is not run when an argument sent by the agent contains a Pebble expression. `anyOf` schemas are flattened to a single branch because many models do not support `anyOf`; the generated schema appears in debug logs."""
+        Creates one tool per runnable task named `kestra_task_<taskId>`. The task `description` is sent to the agent as the tool description. Properties you set stay fixed; set a property to `...` (or `["..."]` for a list) to let the agent supply it. Unset required properties are also requested from the agent, and any other argument it sends is ignored. The task is not run when an argument sent by the agent contains a Pebble expression. For script tasks, the last printed lines are returned too, up to 100 lines and 16,384 characters. `anyOf` schemas are flattened to a single branch because many models do not support `anyOf`; the generated schema appears in debug logs."""
 )
 public class KestraTask extends ToolProvider {
     // This placeholder would be used in the flow definition to denote a property that the LLM must set.
@@ -208,6 +210,10 @@ public class KestraTask extends ToolProvider {
                 Output output = runnable.run(runContext);
                 if (output != null) {
                     Map<String, Object> outputMap = output.toMap();
+                    if (output instanceof ScriptOutput scriptOutput && StringUtils.isNotBlank(scriptOutput.getLogTail())) {
+                        // not part of toMap(), it is kept out of the execution outputs
+                        outputMap.put("lastPrintedLines", PrintedLines.of(scriptOutput));
+                    }
                     if (!MapUtils.isEmpty(outputMap)) {
                         return JacksonMapper.ofJson().writeValueAsString(outputMap);
                     }

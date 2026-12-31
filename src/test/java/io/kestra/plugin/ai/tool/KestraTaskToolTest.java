@@ -10,15 +10,21 @@ import org.junit.jupiter.api.parallel.ResourceLock;
 
 import io.kestra.core.junit.annotations.KestraTest;
 import io.kestra.core.models.property.Property;
+import io.kestra.core.models.tasks.RunnableTask;
 import io.kestra.core.models.tasks.Task;
+import io.kestra.core.runners.RunContext;
 import io.kestra.core.runners.RunContextFactory;
+import io.kestra.core.serializers.JacksonMapper;
 import io.kestra.plugin.core.log.Log;
 import io.kestra.plugin.kestra.logs.Fetch;
+import io.kestra.plugin.scripts.exec.scripts.models.ScriptOutput;
 
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
 import dev.langchain4j.agent.tool.ToolSpecification;
 import dev.langchain4j.service.tool.ToolExecutor;
 import jakarta.inject.Inject;
+import lombok.NoArgsConstructor;
+import lombok.experimental.SuperBuilder;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -111,6 +117,16 @@ class KestraTaskToolTest {
         assertThat(KestraTaskTest.MyAwesomeTask.spy).isEqualTo("8-awk '{print $1}' && echo ${HOME}-null-[k:v]");
     }
 
+    @Test
+    void shouldReturnWhatTheCommandsPrintedToTheModel() throws Exception {
+        var result = toolOf(PrintingTask.builder().id("shell").type(PrintingTask.class.getName()).build()).getValue().execute(
+            ToolExecutionRequest.builder().id("1").name("kestra_task_shell").arguments("{}").build(),
+            "memory"
+        );
+
+        assertThat(JacksonMapper.toMap(result)).containsEntry("lastPrintedLines", "hello").containsEntry("exitCode", 0);
+    }
+
     private String executeWithString(String jsonValue) throws Exception {
         var task = KestraTaskTest.MyAwesomeTask.builder().id("awesome").type(KestraTaskTest.MyAwesomeTask.class.getName())
             .number(Property.ofValue(8))
@@ -125,5 +141,14 @@ class KestraTaskToolTest {
 
     private Map.Entry<ToolSpecification, ToolExecutor> toolOf(Task task) throws Exception {
         return KestraTask.builder().tasks(List.of(task)).build().tool(runContextFactory.of(), Map.of()).entrySet().iterator().next();
+    }
+
+    @SuperBuilder
+    @NoArgsConstructor
+    public static class PrintingTask extends Task implements RunnableTask<ScriptOutput> {
+        @Override
+        public ScriptOutput run(RunContext runContext) {
+            return ScriptOutput.builder().exitCode(0).logTail("hello").build();
+        }
     }
 }
