@@ -51,6 +51,22 @@ class KestraTaskToolTest {
     }
 
     @Test
+    void shouldNotPassAPlaceholderTheModelDidNotFillToTheTask() throws Exception {
+        for (var placeholder : List.of("...", "[\"...\"]")) {
+            var task = KestraTaskTest.MyAwesomeTask.builder().id("awesome").type(KestraTaskTest.MyAwesomeTask.class.getName())
+                .number(Property.ofValue(8))
+                .string(Property.ofValue("fixed"))
+                .optional(Property.ofValue(placeholder))
+                .message(KestraTaskTest.MyAwesomeTask.Message.builder().key("k").value("v").build())
+                .build();
+
+            toolOf(task).getValue().execute(ToolExecutionRequest.builder().id("1").name("kestra_task_awesome").arguments("{\"optional\":null}").build(), "memory");
+
+            assertThat(KestraTaskTest.MyAwesomeTask.spy).as(placeholder).isEqualTo("8-fixed-null-[k:v]");
+        }
+    }
+
+    @Test
     void shouldAskTheModelToFillAPlaceholderInAList() throws Exception {
         var specification = toolOf(
             Fetch.builder().id("fetch").type(Fetch.class.getName()).tasksId(Property.ofValue(List.of("..."))).build()
@@ -102,7 +118,7 @@ class KestraTaskToolTest {
             .message(KestraTaskTest.MyAwesomeTask.Message.builder().key("k").value("v").build())
             .build();
         return toolOf(task).getValue().execute(
-            ToolExecutionRequest.builder().id("1").name("kestra_task_awesome").arguments("{\"string\":" + jsonValue + "}").build(),
+            ToolExecutionRequest.builder().id("1").name("kestra_task_awesome").arguments("{\"string\":%s}".formatted(jsonValue)).build(),
             "memory"
         );
     }
